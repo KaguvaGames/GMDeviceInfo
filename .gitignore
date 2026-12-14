@@ -1,0 +1,9 @@
+# build trees
+**/source/out/
+**/source/build/
+output/
+# binaries built by CMake into the extension folder
+source/GMDeviceInfo_gml/extensions/GMDeviceInfo/*.pdb
+source/GMDeviceInfo_gml/extensions/GMDeviceInfo/*.lib
+source/GMDeviceInfo_gml/extensions/GMDeviceInfo/*.exp
+.DS_Store

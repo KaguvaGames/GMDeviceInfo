@@ -1,0 +1,355 @@
+[gml_api]
+module GMDeviceInfo;
+
+// GMDeviceInfo: battery, thermal state, memory and memory warnings, safe areas and general device facts for
+// GameMaker games, on Windows, macOS, Linux, Android, iOS and HTML5 (whatever each browser allows).
+//
+// Every value has an "unknown" answer: numbers are -1 when the platform does not tell, enums have an Unknown member,
+// and each struct says whether its part is supported at all (`supported`). Nothing ever throws or blocks.
+//
+// Events arrive through callbacks (no async events, nothing to poll): device_info_battery_listen(callback),
+// device_info_thermal_listen(callback) and device_info_memory_listen(callback). The battery and thermal callbacks are
+// also called once right away with the current state, so a HUD can draw from the callback alone. Callbacks run on
+// the game thread at the start of a frame.
+//
+// device_info_simulate_* fire the same callbacks with made-up values (on every platform), so you can test your
+// low-battery, overheating and low-memory code on a desktop. device_info_simulate_clear() goes back to real values.
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Enums
+// ---------------------------------------------------------------------------------------------------------------------
+
+[global, bind = typed_gml]
+enum DeviceInfoError : int32
+{
+    Ok = 0,
+    // The platform cannot tell this (the listener is still registered: simulated events still arrive)
+    Unsupported = -1,
+    // A value out of range (an enum member that does not exist, a level outside 0..1...)
+    InvalidArgument = -2
+}
+
+[global, bind = typed_gml]
+enum DeviceBatteryState : int32
+{
+    // The platform does not tell (iOS simulator, most browsers but Chrome, some Linux machines)
+    Unknown = 0,
+    // Running on battery
+    Discharging = 1,
+    Charging = 2,
+    // Plugged in and full
+    Full = 3,
+    // Plugged in but not charging (charge limit / battery protection, or a weak charger)
+    NotCharging = 4,
+    // The device has no battery (a desktop PC, a TV box): always on mains power
+    NoBattery = 5
+}
+
+[global, bind = typed_gml]
+enum DevicePowerSource : int32
+{
+    Unknown = 0,
+    Battery = 1,
+    // Mains / AC adapter
+    Mains = 2,
+    Usb = 3,
+    Wireless = 4,
+    Dock = 5
+}
+
+// Same four levels as Apple's ProcessInfo.ThermalState. Android's seven thermal statuses map as NONE -> Nominal,
+// LIGHT / MODERATE -> Fair, SEVERE -> Serious, CRITICAL / EMERGENCY / SHUTDOWN -> Critical (the raw status is in
+// DeviceThermalInfo.platform_status).
+[global, bind = typed_gml]
+enum DeviceThermalState : int32
+{
+    Unknown = -1,
+    // Normal: no action needed
+    Nominal = 0,
+    // Slightly warm: the system may start trimming background work. Consider dropping optional effects
+    Fair = 1,
+    // Hot: the system throttles the CPU / GPU. Lower the frame rate, resolution, particles...
+    Serious = 2,
+    // Very hot: the system throttles hard and may close the app. Do as little as possible
+    Critical = 3
+}
+
+[global, bind = typed_gml]
+enum DeviceMemoryPressure : int32
+{
+    Unknown = -1,
+    Normal = 0,
+    // The system is short of memory: free caches you can rebuild
+    Warning = 1,
+    // The system is about to close apps: free everything you can
+    Critical = 2
+}
+
+[global, bind = typed_gml]
+enum DeviceFormFactor : int32
+{
+    Unknown = 0,
+    Phone = 1,
+    Tablet = 2,
+    // A computer without a battery
+    Desktop = 3,
+    // A computer with a battery
+    Laptop = 4,
+    Tv = 5
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Structs
+// ---------------------------------------------------------------------------------------------------------------------
+
+// device_info_get_battery() and the battery callback
+[global]
+class `[[DeviceBatteryInfo]]` prototype Object
+{
+    // false when the platform cannot read the battery at all (then every other field is unknown)
+    [field] property supported : bool { get; set; }
+    // Charge from 0 to 1 (0.42 = 42 %), -1 when unknown. iOS rounds to 0.05 on older devices; browsers may round it
+    [field] property level : real { get; set; }
+    // DeviceBatteryState
+    [field] property state : int32 { get; set; }
+    // DevicePowerSource: what powers the device now (Battery when unplugged)
+    [field] property source : int32 { get; set; }
+    // true when plugged in: state is Charging, Full or NotCharging (false when unknown)
+    [field] property plugged : bool { get; set; }
+    // Low Power Mode (iOS, macOS 12+), Battery Saver (Android), Energy / Battery Saver (Windows 10+)
+    [field] property low_power_mode : bool { get; set; }
+    // false when the platform has no such mode or does not tell (HTML5, Linux without a platform profile): low_power_mode is then false
+    [field] property low_power_mode_supported : bool { get; set; }
+    // Estimated seconds until empty / until full, -1 when unknown (or not discharging / not charging)
+    [field] property seconds_to_empty : real { get; set; }
+    [field] property seconds_to_full : real { get; set; }
+    // Battery temperature in degrees Celsius (Android, some Linux machines); has_temperature is false when unknown
+    [field] property temperature : real { get; set; }
+    [field] property has_temperature : bool { get; set; }
+    // true when this came from device_info_simulate_battery()
+    [field] property simulated : bool { get; set; }
+}
+
+// device_info_get_thermal() and the thermal callback
+[global]
+class `[[DeviceThermalInfo]]` prototype Object
+{
+    // false when the platform cannot tell (Windows; browsers without the Compute Pressure API)
+    [field] property supported : bool { get; set; }
+    // DeviceThermalState
+    [field] property state : int32 { get; set; }
+    // The platform's own value: Android PowerManager THERMAL_STATUS_* (0..6), Apple ProcessInfo.ThermalState (0..3),
+    // HTML5 PressureObserver "cpu" state (0..3), Linux: the same as state. -1 when unknown
+    [field] property platform_status : int32 { get; set; }
+    // Android 11+: PowerManager.getThermalHeadroom(10 s): 0 = cool, 1.0 = the device starts throttling hard (SEVERE),
+    // more than 1 = already past it. -1 when unknown (every other platform, or the device has no thermal model)
+    [field] property headroom : real { get; set; }
+    // Hottest temperature the device shows, in degrees Celsius: Linux thermal zones, Android battery temperature.
+    // has_temperature is false when unknown (Windows, macOS, iOS, HTML5)
+    [field] property temperature : real { get; set; }
+    [field] property has_temperature : bool { get; set; }
+    // true when this came from device_info_simulate_thermal()
+    [field] property simulated : bool { get; set; }
+}
+
+// device_info_get_memory()
+[global]
+class `[[DeviceMemoryInfo]]` prototype Object
+{
+    // Physical memory (RAM) of the device in bytes, -1 when unknown. HTML5: navigator.deviceMemory (Chrome; rounded
+    // down to a power of two and capped at 8 GB on purpose)
+    [field] property total : real { get; set; }
+    // Memory the system can still give to apps without swapping, in bytes, -1 when unknown
+    [field] property available : real { get; set; }
+    // Memory this game uses, in bytes (Windows: private bytes; macOS / iOS: physical footprint; Linux / Android:
+    // resident set; HTML5 Chrome: JS heap in use), -1 when unknown
+    [field] property app_used : real { get; set; }
+    // How much more this game may allocate before the system closes it, in bytes: iOS 13+ os_proc_available_memory,
+    // Android: the Java heap limit minus what it uses (the native heap has no limit), HTML5 Chrome: JS heap limit
+    // minus used. -1 when unknown (desktop: there is no such limit)
+    [field] property app_available : real { get; set; }
+    // DeviceMemoryPressure now
+    [field] property pressure : int32 { get; set; }
+    // Android ActivityManager.MemoryInfo.lowMemory, Windows LowMemoryResourceNotification; false elsewhere
+    [field] property low_memory : bool { get; set; }
+    // Android: ActivityManager.isLowRamDevice() (Android Go devices); false elsewhere
+    [field] property low_ram_device : bool { get; set; }
+}
+
+// The memory callback: called when the system warns the app about memory, or when the pressure level changes
+[global]
+class `[[DeviceMemoryEvent]]` prototype Object
+{
+    // DeviceMemoryPressure: Warning or Critical, or Normal when the pressure has gone back down
+    [field] property pressure : int32 { get; set; }
+    // What sent it: "onTrimMemory", "onLowMemory" (Android), "didReceiveMemoryWarning", "memorypressure" (iOS),
+    // "memorypressure" (macOS dispatch source), "LowMemoryResourceNotification", "memory load" (Windows),
+    // "psi" / "meminfo" (Linux), "simulated"
+    [field] property source : string { get; set; }
+    // The platform's own level: Android ComponentCallbacks2.TRIM_MEMORY_* (onLowMemory = 80), macOS / iOS
+    // DISPATCH_MEMORYPRESSURE_* flags (1 normal, 2 warn, 4 critical), Windows memory load in %, Linux PSI "some avg10"
+    // in % (or available memory in %). 0 when there is none
+    [field] property platform_level : int32 { get; set; }
+    // DeviceMemoryInfo.available and app_used at the time of the event (bytes, -1 when unknown)
+    [field] property available : real { get; set; }
+    [field] property app_used : real { get; set; }
+    // true when this came from device_info_simulate_memory_warning()
+    [field] property simulated : bool { get; set; }
+}
+
+// device_info_get_device(): facts that do not change while the game runs
+[global]
+class `[[DeviceInfo]]` prototype Object
+{
+    // "Pixel 9", "iPhone16,2", "MacBookPro18,3", "XPS 15 9530" (Windows / Linux: the firmware's product name).
+    // "" when unknown (HTML5)
+    [field] property model : string { get; set; }
+    // "Google", "Apple", "Dell Inc."... "" when unknown
+    [field] property manufacturer : string { get; set; }
+    // "Windows", "macOS", "Linux", "Android", "iOS", "iPadOS"; HTML5: the browser's OS as "Windows", "Android"...
+    [field] property os_name : string { get; set; }
+    // "10.0.26100", "15.2", "6.8.0-49-generic" (Linux kernel), "15" (Android release)... "" when unknown
+    [field] property os_version : string { get; set; }
+    // Android API level (35), 0 elsewhere
+    [field] property api_level : int32 { get; set; }
+    // HTML5: the browser ("Chrome 131", "Safari 18.1", "Firefox 133"); "" on native platforms
+    [field] property browser : string { get; set; }
+    // Logical CPU cores (hardware threads), -1 when unknown
+    [field] property cpu_cores : int32 { get; set; }
+    // "x86_64", "arm64", "armv7", "x86"... the architecture the game runs as. "" when unknown (HTML5)
+    [field] property cpu_arch : string { get; set; }
+    // "Intel(R) Core(TM) i7-1165G7 @ 2.80GHz", "Apple M2", "Qualcomm Technologies, Inc SM8650"... "" when unknown
+    [field] property cpu_name : string { get; set; }
+    // Physical memory in bytes (as DeviceMemoryInfo.total), -1 when unknown
+    [field] property total_memory : real { get; set; }
+    // DeviceFormFactor
+    [field] property form_factor : int32 { get; set; }
+    // true in the Android emulator and the iOS simulator
+    [field] property is_emulator : bool { get; set; }
+    // true when the device has a battery (HTML5: only known in Chrome; false when unknown)
+    [field] property has_battery : bool { get; set; }
+}
+
+// device_info_get_safe_area(): the part of the game's window that no notch, rounded corner, camera hole, status bar
+// or home indicator covers, as insets in window pixels from each edge
+[global]
+class `[[DeviceSafeArea]]` prototype Object
+{
+    // false when unknown; the insets are then 0
+    [field] property supported : bool { get; set; }
+    [field] property left : real { get; set; }
+    [field] property top : real { get; set; }
+    [field] property right : real { get; set; }
+    [field] property bottom : real { get; set; }
+    // Size of the window those insets are measured in, in pixels (window_get_width/height on desktop; the screen
+    // on mobile; the canvas on HTML5). Scale the insets by display_get_gui_width() / width to use them in the GUI layer
+    [field] property width : real { get; set; }
+    [field] property height : real { get; set; }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Snapshots (synchronous, cheap: call them every frame if you like)
+// ---------------------------------------------------------------------------------------------------------------------
+
+[global, bind = typed_gml, type_hint = `DeviceBatteryInfo`]
+function device_info_get_battery() : gmval;
+
+[global, bind = typed_gml, type_hint = `DeviceThermalInfo`]
+function device_info_get_thermal() : gmval;
+
+[global, bind = typed_gml, type_hint = `DeviceMemoryInfo`]
+function device_info_get_memory() : gmval;
+
+[global, bind = typed_gml, type_hint = `DeviceInfo`]
+function device_info_get_device() : gmval;
+
+[global, bind = typed_gml, type_hint = `DeviceSafeArea`]
+function device_info_get_safe_area() : gmval;
+
+// Shortcuts that skip the struct: battery level 0..1 (-1 unknown), DeviceBatteryState, low power mode on,
+// DeviceThermalState, DeviceMemoryPressure, memory available to apps in bytes (-1 unknown)
+[global, bind = typed_gml]
+function device_info_battery_level() : real;
+
+[global, bind = typed_gml]
+function device_info_battery_state() : int32;
+
+[global, bind = typed_gml]
+function device_info_low_power_mode() : bool;
+
+[global, bind = typed_gml]
+function device_info_thermal_state() : int32;
+
+[global, bind = typed_gml]
+function device_info_memory_pressure() : int32;
+
+[global, bind = typed_gml]
+function device_info_memory_available() : real;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Callbacks. One listener of each kind: listening again replaces it. Returns Ok, or Unsupported when the platform
+// cannot report this kind of change (the listener is registered all the same, for simulated events).
+// ---------------------------------------------------------------------------------------------------------------------
+
+// callback(DeviceBatteryInfo): right away, then when the state, power source or low power mode changes, or the
+// level moves by 1 % or more (the temperature alone does not call it)
+[global, bind = typed_gml]
+function device_info_battery_listen(callback : func) : int32;
+
+[global, bind = typed_gml]
+function device_info_battery_unlisten() : unit;
+
+// callback(DeviceThermalInfo): right away, then when the state changes (or Android's headroom moves by 0.1 or more)
+[global, bind = typed_gml]
+function device_info_thermal_listen(callback : func) : int32;
+
+[global, bind = typed_gml]
+function device_info_thermal_unlisten() : unit;
+
+// callback(DeviceMemoryEvent): when the system warns the game (iOS memory warning, Android onTrimMemory /
+// onLowMemory: each time, even at the same level) or the pressure level changes (desktop, iOS / macOS dispatch source)
+[global, bind = typed_gml]
+function device_info_memory_listen(callback : func) : int32;
+
+[global, bind = typed_gml]
+function device_info_memory_unlisten() : unit;
+
+// How often desktop platforms (Windows, macOS, Linux) read the battery, thermal and memory state to call the
+// listeners, in seconds (0.25..60, default 2). Mobile platforms and browsers are told by the system and ignore it.
+// Returns Ok or InvalidArgument
+[global, bind = typed_gml]
+function device_info_set_poll_interval(seconds : real) : int32;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Simulation (testing): overrides the real values until device_info_simulate_clear(), on every platform
+// ---------------------------------------------------------------------------------------------------------------------
+
+// Pretends the battery is at `level` (0..1) in DeviceBatteryState `state`, with low power mode on or off: snapshots
+// return it (simulated = true) and the battery listener is called. Returns Ok or InvalidArgument
+[global, bind = typed_gml]
+function device_info_simulate_battery(level : real, state : int32, low_power_mode : bool) : int32;
+
+// Pretends the device is in DeviceThermalState `state` (Nominal..Critical). Returns Ok or InvalidArgument
+[global, bind = typed_gml]
+function device_info_simulate_thermal(state : int32) : int32;
+
+// Sends a memory warning at DeviceMemoryPressure `pressure` (Normal, Warning, Critical) to the memory listener and
+// sets the pressure snapshots return. Returns Ok or InvalidArgument
+[global, bind = typed_gml]
+function device_info_simulate_memory_warning(pressure : int32) : int32;
+
+// Back to real values: the battery and thermal listeners are called with the real state if it differs
+[global, bind = typed_gml]
+function device_info_simulate_clear() : unit;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// General
+// ---------------------------------------------------------------------------------------------------------------------
+
+// "GMDeviceInfo 1.0.0 (windows)"
+[global, bind = typed_gml]
+function device_info_get_version() : string;
+
+// Stops listening and drops every callback; runs by itself when the game ends. The next listen starts again
+[global, finish_fn, bind = typed_gml]
+function device_info_shutdown() : unit;
