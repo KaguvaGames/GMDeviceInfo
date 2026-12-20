@@ -14,7 +14,7 @@
   "copyToTargets": -1,
   "description": "Battery, thermal state, memory warnings, safe area and device facts",
   "exportToGame": true,
-  "extensionVersion": "1.0.0",
+  "extensionVersion": "1.1.0",
   "files": [
     {
       "$GMExtensionFile": "v1",
@@ -116,6 +116,24 @@
         },
         {
           "$GMExtensionFunction": "",
+          "%Name": "__device_info_get_power",
+          "argCount": 2,
+          "args": [
+            1,
+            2
+          ],
+          "documentation": "@param {Pointer} _ret_buffer\n@param {Real} _ret_buffer_length\n@returns {Real}",
+          "externalName": "__EXT_NATIVE__device_info_get_power",
+          "help": "",
+          "hidden": true,
+          "kind": 4,
+          "name": "__device_info_get_power",
+          "resourceType": "GMExtensionFunction",
+          "resourceVersion": "2.0",
+          "returnType": 2
+        },
+        {
+          "$GMExtensionFunction": "",
           "%Name": "device_info_battery_level",
           "argCount": 0,
           "args": [],
@@ -200,6 +218,137 @@
           "hidden": false,
           "kind": 4,
           "name": "device_info_memory_available",
+          "resourceType": "GMExtensionFunction",
+          "resourceVersion": "2.0",
+          "returnType": 2
+        },
+        {
+          "$GMExtensionFunction": "",
+          "%Name": "device_info_power_saver",
+          "argCount": 0,
+          "args": [],
+          "documentation": "@returns {Real}",
+          "externalName": "__EXT_NATIVE__device_info_power_saver",
+          "help": "",
+          "hidden": false,
+          "kind": 4,
+          "name": "device_info_power_saver",
+          "resourceType": "GMExtensionFunction",
+          "resourceVersion": "2.0",
+          "returnType": 2
+        },
+        {
+          "$GMExtensionFunction": "",
+          "%Name": "device_info_game_mode",
+          "argCount": 0,
+          "args": [],
+          "documentation": "@returns {Real}",
+          "externalName": "__EXT_NATIVE__device_info_game_mode",
+          "help": "",
+          "hidden": false,
+          "kind": 4,
+          "name": "device_info_game_mode",
+          "resourceType": "GMExtensionFunction",
+          "resourceVersion": "2.0",
+          "returnType": 2
+        },
+        {
+          "$GMExtensionFunction": "",
+          "%Name": "device_info_thermal_headroom",
+          "argCount": 1,
+          "args": [
+            2
+          ],
+          "documentation": "@param {Real} forecast_seconds\n@returns {Real}",
+          "externalName": "__EXT_NATIVE__device_info_thermal_headroom",
+          "help": "",
+          "hidden": false,
+          "kind": 4,
+          "name": "device_info_thermal_headroom",
+          "resourceType": "GMExtensionFunction",
+          "resourceVersion": "2.0",
+          "returnType": 2
+        },
+        {
+          "$GMExtensionFunction": "",
+          "%Name": "device_info_perf_session_create",
+          "argCount": 1,
+          "args": [
+            2
+          ],
+          "documentation": "@param {Real} target_us\n@returns {Real}",
+          "externalName": "__EXT_NATIVE__device_info_perf_session_create",
+          "help": "",
+          "hidden": false,
+          "kind": 4,
+          "name": "device_info_perf_session_create",
+          "resourceType": "GMExtensionFunction",
+          "resourceVersion": "2.0",
+          "returnType": 2
+        },
+        {
+          "$GMExtensionFunction": "",
+          "%Name": "device_info_perf_report_work",
+          "argCount": 1,
+          "args": [
+            2
+          ],
+          "documentation": "@param {Real} actual_us\n@returns {Real}",
+          "externalName": "__EXT_NATIVE__device_info_perf_report_work",
+          "help": "",
+          "hidden": false,
+          "kind": 4,
+          "name": "device_info_perf_report_work",
+          "resourceType": "GMExtensionFunction",
+          "resourceVersion": "2.0",
+          "returnType": 2
+        },
+        {
+          "$GMExtensionFunction": "",
+          "%Name": "device_info_perf_update_target",
+          "argCount": 1,
+          "args": [
+            2
+          ],
+          "documentation": "@param {Real} target_us\n@returns {Real}",
+          "externalName": "__EXT_NATIVE__device_info_perf_update_target",
+          "help": "",
+          "hidden": false,
+          "kind": 4,
+          "name": "device_info_perf_update_target",
+          "resourceType": "GMExtensionFunction",
+          "resourceVersion": "2.0",
+          "returnType": 2
+        },
+        {
+          "$GMExtensionFunction": "",
+          "%Name": "device_info_perf_session_close",
+          "argCount": 0,
+          "args": [],
+          "documentation": "@returns {Real}",
+          "externalName": "__EXT_NATIVE__device_info_perf_session_close",
+          "help": "",
+          "hidden": false,
+          "kind": 4,
+          "name": "device_info_perf_session_close",
+          "resourceType": "GMExtensionFunction",
+          "resourceVersion": "2.0",
+          "returnType": 2
+        },
+        {
+          "$GMExtensionFunction": "",
+          "%Name": "device_info_set_game_state",
+          "argCount": 2,
+          "args": [
+            2,
+            2
+          ],
+          "documentation": "@param {Real} is_loading\n@param {Real} mode\n@returns {Real}",
+          "externalName": "__EXT_NATIVE__device_info_set_game_state",
+          "help": "",
+          "hidden": false,
+          "kind": 4,
+          "name": "device_info_set_game_state",
           "resourceType": "GMExtensionFunction",
           "resourceVersion": "2.0",
           "returnType": 2
@@ -305,6 +454,39 @@
         },
         {
           "$GMExtensionFunction": "",
+          "%Name": "__device_info_power_listen",
+          "argCount": 2,
+          "args": [
+            1,
+            2
+          ],
+          "documentation": "@param {Pointer} _arg_buffer\n@param {Real} _arg_buffer_length\n@returns {Real}",
+          "externalName": "__EXT_NATIVE__device_info_power_listen",
+          "help": "",
+          "hidden": true,
+          "kind": 4,
+          "name": "__device_info_power_listen",
+          "resourceType": "GMExtensionFunction",
+          "resourceVersion": "2.0",
+          "returnType": 2
+        },
+        {
+          "$GMExtensionFunction": "",
+          "%Name": "device_info_power_unlisten",
+          "argCount": 0,
+          "args": [],
+          "documentation": "@returns {Real}",
+          "externalName": "__EXT_NATIVE__device_info_power_unlisten",
+          "help": "",
+          "hidden": false,
+          "kind": 4,
+          "name": "device_info_power_unlisten",
+          "resourceType": "GMExtensionFunction",
+          "resourceVersion": "2.0",
+          "returnType": 2
+        },
+        {
+          "$GMExtensionFunction": "",
           "%Name": "device_info_set_poll_interval",
           "argCount": 1,
           "args": [
@@ -369,6 +551,24 @@
           "hidden": false,
           "kind": 4,
           "name": "device_info_simulate_memory_warning",
+          "resourceType": "GMExtensionFunction",
+          "resourceVersion": "2.0",
+          "returnType": 2
+        },
+        {
+          "$GMExtensionFunction": "",
+          "%Name": "device_info_simulate_power",
+          "argCount": 2,
+          "args": [
+            2,
+            2
+          ],
+          "documentation": "@param {Real} power_saver\n@param {Real} game_mode\n@returns {Real}",
+          "externalName": "__EXT_NATIVE__device_info_simulate_power",
+          "help": "",
+          "hidden": false,
+          "kind": 4,
+          "name": "device_info_simulate_power",
           "resourceType": "GMExtensionFunction",
           "resourceVersion": "2.0",
           "returnType": 2

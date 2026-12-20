@@ -14,6 +14,11 @@ battery = undefined;
 thermal = undefined;
 memory = undefined;
 safe = undefined;
+power_info = undefined;
+perf_on = false;      // the demo's performance session (Android 12+): reports each frame's work time
+frame_start = get_timer();
+work_us = 0;
+perf_result = "";
 events = [];     // last events, newest first: { t, text, colour }
 tests = undefined;
 show_tests = false;
@@ -59,11 +64,20 @@ listen = function()
                       _e.simulated ? DI_COL_SIM : di_pressure_colour(_e.pressure));
         }
     });
-    listen_results = $"listen: battery {di_error_name(_b)}, thermal {di_error_name(_t)}, memory {di_error_name(_m)}";
+    var _p = device_info_power_listen(function(_e)
+    {
+        with (obj_di_app)
+        {
+            power_info = _e;
+            add_event($"power: saver {_e.power_saver ? "on" : "off"}, game mode {di_game_mode_name(_e.game_mode)}{_e.simulated ? " (simulated)" : ""}",
+                      _e.simulated ? DI_COL_SIM : (_e.power_saver ? DI_COL_WARN : DI_COL_OK));
+        }
+    });
+    listen_results = $"listen: battery {di_error_name(_b)}, thermal {di_error_name(_t)}, memory {di_error_name(_m)}, power {di_error_name(_p)}";
 };
 
 // ---- autotest -------------------------------------------------------------------------------------------------------
-autotest = environment_get_variable("GMDI_AUTOTEST") != "";
+autotest = GMDI_AUTOTEST_BUILD || environment_get_variable("GMDI_AUTOTEST") != "";
 for (var _i = 0; _i <= parameter_count(); _i++) if (string_pos("autotest", parameter_string(_i)) > 0) autotest = true; // HTML5: index.html?autotest=1 (browsers number the URL parameters 1..count)
 autotest_phase = 0;
 autotest_timer = 0;
@@ -91,4 +105,8 @@ if (autotest)
     if (!available) global.di_autotest_log("RESULT: FAIL (extension not available)");
 }
 
-if (available && !autotest) listen();
+if (available && !autotest)
+{
+    listen();
+    device_info_set_game_state(false, DeviceGameStateMode.GameplayInterruptible); // Android 13+: tell the system we are in play
+}

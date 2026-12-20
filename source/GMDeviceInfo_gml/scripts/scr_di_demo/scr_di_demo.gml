@@ -1,5 +1,9 @@
 // GMDeviceInfo demo: names for the enums, formatting, and a tiny immediate-mode UI (Draw GUI only).
 
+// The Autotest build configuration runs the self-test when the game opens (Android and iOS have no environment variables)
+#macro GMDI_AUTOTEST_BUILD false
+#macro Autotest:GMDI_AUTOTEST_BUILD true
+
 #macro DI_COL_BG      make_colour_rgb(20, 22, 28)
 #macro DI_COL_PANEL   make_colour_rgb(34, 38, 48)
 #macro DI_COL_BTN     make_colour_rgb(52, 58, 72)
@@ -109,8 +113,24 @@ function di_error_name(_e)
         case DeviceInfoError.Ok: return "Ok";
         case DeviceInfoError.Unsupported: return "Unsupported";
         case DeviceInfoError.InvalidArgument: return "InvalidArgument";
+        case DeviceInfoError.NoSession: return "NoSession";
+        case DeviceInfoError.Failed: return "Failed";
     }
     return string(_e);
+}
+
+function di_game_mode_name(_m)
+{
+    switch (_m)
+    {
+        case DeviceGameMode.Unknown: return "unknown";
+        case DeviceGameMode.Unsupported: return "not opted in";
+        case DeviceGameMode.Standard: return "standard";
+        case DeviceGameMode.Performance: return "performance";
+        case DeviceGameMode.Battery: return "battery";
+        case DeviceGameMode.Custom: return "custom";
+    }
+    return "?" + string(_m);
 }
 
 /// Bytes as "1.5 GB" / "320 MB", or "unknown" for -1

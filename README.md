@@ -1,10 +1,13 @@
 # GMDeviceInfo
 
-Battery, thermal state, memory and memory warnings, safe areas and general device facts for GameMaker, on Windows,
-macOS, Linux, Android, iOS and HTML5. Version 1.0.0. Built with extgen (GMIDL spec + hand-written platform code).
+Battery, thermal state, memory and memory warnings, safe areas, power saving and performance hints, and general device
+facts for GameMaker, on Windows, macOS, Linux, Android, iOS and HTML5. Version 1.1.0. Built with extgen (GMIDL spec +
+hand-written platform code). Every function is explained in [GUIDE.md](GUIDE.md).
 
 Use it to react when a phone gets hot (lower the frame rate or effects), when the battery is low or Low Power Mode is on,
-when the system warns about memory (free caches), and to keep UI out of notches and rounded corners.
+when the system warns about memory (free caches), and to keep UI out of notches and rounded corners. On Android it also
+reports the power saver and the player's game mode, forecasts heat (thermal headroom), and lets the game tell the system
+its frame target and real work time (ADPF performance hints) so the CPU runs only as fast as the game needs.
 
 - Every value has an "unknown" answer: numbers are `-1`, enums have an `Unknown` member, each struct has `supported`.
   Nothing throws or blocks.
@@ -26,13 +29,19 @@ The full reference with every field is in the spec:
 | `device_info_get_memory()` | `DeviceMemoryInfo`: total, available, used by the game, left before the OS kills the game, pressure, low-RAM device |
 | `device_info_get_device()` | `DeviceInfo`: model, manufacturer, OS name / version, Android API level, browser, CPU cores / arch / name, RAM, form factor, emulator, has battery |
 | `device_info_get_safe_area()` | `DeviceSafeArea`: insets in window pixels from each edge, and the size they are measured in |
+| `device_info_get_power()` | `DevicePowerInfo` (1.1.0): power saver, game mode, game state / performance hint support, open session, report rate |
+| `device_info_power_saver()`, `_game_mode()` | the same without the struct (1.1.0) |
+| `device_info_thermal_headroom(forecast_seconds)` | Android 11+: 0 = cool .. 1 = slows down now, `forecast_seconds` ahead (0..60); -1 elsewhere (1.1.0) |
+| `device_info_perf_session_create(target_us)`, `_perf_report_work(actual_us)`, `_perf_update_target(target_us)`, `_perf_session_close()` | Android 12+ ADPF performance hint session for the game thread (1.1.0); `Unsupported` elsewhere |
+| `device_info_set_game_state(is_loading, mode)` | Android 13+ GameManager game state hint (1.1.0); `Unsupported` elsewhere |
 | `device_info_battery_level()`, `_battery_state()`, `_low_power_mode()`, `_thermal_state()`, `_memory_pressure()`, `_memory_available()` | the same values without the struct |
 | `device_info_battery_listen(callback)` / `_unlisten()` | callback(`DeviceBatteryInfo`) right away, then on a change of state / source / low power mode or a level move of 1 % |
 | `device_info_thermal_listen(callback)` / `_unlisten()` | callback(`DeviceThermalInfo`) right away, then when the state changes (or Android's headroom moves by 0.1) |
 | `device_info_memory_listen(callback)` / `_unlisten()` | callback(`DeviceMemoryEvent`) on every system memory warning, or when the pressure level changes |
+| `device_info_power_listen(callback)` / `_unlisten()` | callback(`DevicePowerInfo`) right away, then when the power saver or the game mode changes (1.1.0) |
 | `device_info_set_poll_interval(seconds)` | how often desktops read the state for the listeners (0.25..60, default 2) |
-| `device_info_simulate_battery(level, state, low_power)`, `_simulate_thermal(state)`, `_simulate_memory_warning(pressure)`, `_simulate_clear()` | testing |
-| `device_info_get_version()` | `"GMDeviceInfo 1.0.0 (<platform>)"` |
+| `device_info_simulate_battery(level, state, low_power)`, `_simulate_thermal(state)`, `_simulate_memory_warning(pressure)`, `_simulate_power(power_saver, game_mode)`, `_simulate_clear()` | testing |
+| `device_info_get_version()` | `"GMDeviceInfo 1.1.0 (<platform>)"` |
 | `device_info_shutdown()` | stops the monitor and drops the callbacks (also runs at game end) |
 
 Listen functions return `DeviceInfoError.Ok`, or `Unsupported` when the platform cannot report that kind of change (the
@@ -50,18 +59,36 @@ var _safe = device_info_get_safe_area();
 if (_safe.supported) gui_left = _safe.left * display_get_gui_width() / _safe.width;
 ```
 
+```gml
+// Android 12+: let the system fit the CPU speed to the game (Unsupported elsewhere, nothing to check)
+device_info_perf_session_create(1000000 / game_get_speed(gamespeed_fps));
+// Begin Step:  work_start = get_timer();
+// Post-Draw:   device_info_perf_report_work(get_timer() - work_start);
+device_info_power_listen(function(_p) {
+    var _save = _p.power_saver || _p.game_mode == DeviceGameMode.Battery;
+    game_set_speed(_save ? 30 : 60, gamespeed_fps);
+});
+```
+
+Android only applies game modes and the game state hint to apps marked as games: put `android:appCategory="game"` in the
+Android option "Inject to application tag" (see [GUIDE.md](GUIDE.md#game-mode)).
+
 GameMaker already has `display_get_frequency()` (refresh rate), so it is not repeated here.
 
 ## What each platform gives
 
-| | Battery | Low power mode | Thermal | Memory warnings | Safe area |
-|---|---|---|---|---|---|
-| Windows | GetSystemPowerStatus | Energy / Battery Saver | unknown | LowMemoryResourceNotification, memory load >= 90 % | window client area (no insets) |
-| macOS | IOKit power sources | Low Power Mode (12+) | ProcessInfo.thermalState | dispatch memorypressure source | notch inset in fullscreen |
-| Linux | /sys/class/power_supply | platform_profile low-power | thermal zones vs trip points | PSI, /proc/meminfo | window size (no insets) |
-| Android | ACTION_BATTERY_CHANGED | Battery Saver | thermal status listener + headroom (11+) | onTrimMemory, onLowMemory | system bars + display cutout |
-| iOS | UIDevice battery monitoring | Low Power Mode | ProcessInfo.thermalState | didReceiveMemoryWarning, memorypressure source | window safeAreaInsets |
-| HTML5 | Battery Status API (Chromium) | unknown | Compute Pressure API "cpu" (Chromium 125+) | none (simulated only) | CSS env(safe-area-inset-*) |
+| | Battery | Power saver / low power mode | Thermal | Memory warnings | Safe area | Game mode, game state, performance hints |
+|---|---|---|---|---|---|---|
+| Windows | GetSystemPowerStatus | Energy / Battery Saver | unknown | LowMemoryResourceNotification, memory load >= 90 % | window client area (no insets) | not supported |
+| macOS | IOKit power sources | Low Power Mode (12+) | ProcessInfo.thermalState | dispatch memorypressure source | notch inset in fullscreen | not supported |
+| Linux | /sys/class/power_supply | platform_profile low-power | thermal zones vs trip points | PSI, /proc/meminfo | window size (no insets) | not supported |
+| Android | ACTION_BATTERY_CHANGED | Battery Saver (ACTION_POWER_SAVE_MODE_CHANGED) | thermal status listener + headroom (11+) | onTrimMemory, onLowMemory | system bars + display cutout | GameManager game mode (12+) and game state (13+), PerformanceHintManager (12+) |
+| iOS | UIDevice battery monitoring | Low Power Mode | ProcessInfo.thermalState | didReceiveMemoryWarning, memorypressure source | window safeAreaInsets | not supported |
+| HTML5 | Battery Status API (Chromium) | unknown | Compute Pressure API "cpu" (Chromium 125+) | none (simulated only) | CSS env(safe-area-inset-*) | not supported |
+
+"Not supported" answers are plain: `game_mode` is `Unknown`, the performance and game state functions return
+`Unsupported`, `device_info_thermal_headroom` returns -1. Apple has no public thermal headroom or performance hint API;
+`ProcessInfo.thermalState` and Low Power Mode are its equivalents, and both are reported.
 
 The iOS simulator reports no battery (`Unknown`); the Android emulator's battery is fake but can be set
 (`adb shell dumpsys battery set level 15`).
@@ -98,31 +125,47 @@ GML that belong in extgen's templates:
 
 | Platform | Build | Test |
 |---|---|---|
-| Windows | CMake preset (VS 2022), `/W4` clean | `tools/windows/di_build.ps1` + `di_run.ps1` on the Windows PC (autotest via `GMDI_AUTOTEST=1`) |
+| Windows | CMake preset (VS 2022), `/W4` clean | `tools/windows/di_build.ps1` + `di_task.ps1` on the Windows PC (autotest via `GMDI_AUTOTEST=1`) |
 | macOS | CMake preset, universal dylib | `bash tools/mac/di_run_mac.sh <work dir>` on the Mac mini |
-| iOS | preset `ios-xcframework-release`, target `package_ios_xcframework` (on the Mac) | |
-| Android | `tools/build_android.ps1` (Igor + Gradle, debug key) | install the APK on an emulator |
+| iOS | preset `ios-xcframework-release` (on the Mac) | `AUTOTEST=1 bash tools/mac/di_ios_build.sh`, then `bash tools/mac/di_ios_sim.sh` (its own simulator) |
+| Android | `tools/build_android.ps1 [-Config Autotest]` (Igor + Gradle, debug key) | `bash tools/mac/di_android_emu.sh <autotest apk> [demo apk]` on the Mac's emulator: the self-test, then real system changes made with adb while the demo runs |
 | Linux | `bash tools/linux/di_build.sh` on the Ubuntu VM (22.04 area, clang; needs glibc 2.34) | run the demo with `GMDI_AUTOTEST=1`; `tools/linux/di_fake_hw.sh all` repeats it on made-up hardware |
-| HTML5 | Igor `HTML5 zip` | headless Edge with `index.html?autotest=1` |
+| HTML5 | Igor `HTML5 zip` | `bash tools/web/run_web.sh` (headless Edge, `index.html?autotest=1`) |
 
-The autotest (`scr_di_tests`) checks every function, invalid arguments, each listener (immediate delivery, simulated
-changes, replace, unlisten, clear) and shutdown / restart, writes `gmdi_autotest_log.txt` and a dashboard screenshot to
-the save folder, prints a `RESULT` line and ends the game.
+The build configuration `Autotest` makes a game that runs the self-test when it opens (Android and iOS have no
+environment variables). The autotest (`scr_di_tests`) checks every function, invalid arguments, each listener (immediate
+delivery, simulated changes, replace, unlisten, clear), the performance session and shutdown / restart, writes
+`gmdi_autotest_log.txt` and a dashboard screenshot to the save folder, prints a `RESULT` line and ends the game.
 
-## Status (2026-12-09)
+## Status (1.1.0, 2026-12-20)
 
 | Platform | Builds | Autotest |
 |---|---|---|
-| Windows | yes (DLL, /W4 clean) | **88/88 pass** on the Windows PC (Lenovo laptop, dead battery: 0 %, NotCharging, Mains) |
-| macOS | yes (universal dylib) | **88/88 pass** on the Mac mini (M1, no battery, thermal Nominal) |
-| HTML5 | yes | **74/74 pass** in headless Edge (Battery API, no Compute Pressure in headless; callbacks verified) |
-| iOS | yes (xcframework) | not run: the Mac's only simulator runtime (iOS 27) refuses GameMaker 2024.14 games |
-| Android | yes (APK, arm64 + x86_64, debug key) | **83/83 pass** on the Android 15 emulator (2026-12-11); never run on a phone |
-| Linux (2026-12-12) | yes (.so, no warnings) | **83/83 pass** on the Ubuntu 24.04 VM, and 83/83 in each of 6 made-up hardware cases (no battery, no /sys/class, hot laptop on battery, USB-C charging, low memory, memory stalls) |
+| Windows | yes (DLL, /W4 clean) | **140/140 pass** on the Windows PC (laptop with a dead battery: 0 %, NotCharging, Mains; Battery Saver off) |
+| macOS | yes (universal dylib) | **140/140 pass** on the Mac mini (M1, no battery, thermal Nominal, Low Power Mode off) |
+| Linux | yes (.so, no warnings) | **133/133 pass** on the Ubuntu 24.04 VM, and 133/133 in each of 6 made-up hardware cases (one has the low-power platform profile: power saver on, power listener Ok) |
+| HTML5 | yes | **125/125 pass** in headless Edge 159 (power saver, game mode and hints answer "not supported") |
+| iOS | yes (xcframework, iOS 15 minimum) | **137/137 pass** in the iOS 27.2 simulator (iPhone 17); 1.0.0 passed on a real iPhone 13 (2026-12-12), 1.1.0 not run on a phone |
+| Android | yes (APK, debug key) | **136/136 pass** on the emulator (Android 15, API 35); ADPF hints supported there, 1 ms report rate |
 
-Android emulator checks to run when one exists: `adb shell dumpsys battery set level 15` / `unplug` / `reset`,
-`adb shell am send-trim-memory com.kaguva.gmdeviceinfo RUNNING_CRITICAL`,
-`adb shell cmd thermalservice override-status 3` / `reset`, and `adb shell settings put global low_power 1`.
+Android live test on the emulator (Android 15, API 35), with the demo's own listeners, changes made by adb:
+battery saver on and off (`cmd power set-mode 1/0`) reached the power and battery listeners; game mode Performance,
+Battery, Standard (`cmd game mode ...`) reached the power listener within the 2 s poll; thermal status Severe and back
+(`cmd thermalservice override-status 3`, reported as `Serious`) reached the thermal listener; `am send-trim-memory ... RUNNING_CRITICAL` reached
+the memory listener. The emulator has ADPF: a performance session opened, took 30 work reports, a new target and closed;
+`setGameState` was accepted (with `android:appCategory="game"`; without it Android ignores it).
+
+### Never tried
+
+- 1.1.0 on any real phone or tablet (Android or iPhone), so ADPF performance hints were never measured on real hardware:
+  whether the CPU really speeds up or slows down is not known.
+- A real Android Battery Saver switched by a person, and a real device's game mode list (the emulator's list was set up
+  with `device_config put game_overlay`).
+- Thermal headroom on real hardware (the emulator always says 0.43), and calls for two different forecasts within a second
+  (Android answers only about once a second: the second forecast gets -1).
+- Low Power Mode switched on a real Mac or iPhone during a run (the snapshot was only seen "off"; the change path is the
+  same one 1.0.0 used).
+- Windows Energy Saver switched on during a run; a physical Linux PC, Steam Deck or ARM board.
 
 Linux notes: the system state is read at most once a second (battery), twice a second (thermal) or five times a second
 (memory), so calling it every frame is cheap. The window size of the safe area comes from the X server; without one the

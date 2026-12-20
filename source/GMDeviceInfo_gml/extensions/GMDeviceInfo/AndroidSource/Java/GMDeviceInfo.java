@@ -5,6 +5,8 @@ import ${YYAndroidPackageName}.records.*;
 
 import android.app.Activity;
 import android.app.ActivityManager;
+import android.app.GameManager;
+import android.app.GameState;
 import android.app.UiModeManager;
 import android.content.BroadcastReceiver;
 import android.content.ComponentCallbacks2;
@@ -16,7 +18,9 @@ import android.os.BatteryManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.HandlerThread;
+import android.os.PerformanceHintManager;
 import android.os.PowerManager;
+import android.os.Process;
 import android.util.Log;
 import android.view.DisplayCutout;
 import android.view.View;
@@ -24,11 +28,13 @@ import android.view.WindowInsets;
 
 import java.io.BufferedReader;
 import java.io.FileReader;
+import java.util.HashMap;
 
 /**
  * GMDeviceInfo for Android: battery (ACTION_BATTERY_CHANGED, BatteryManager), Battery Saver (PowerManager), thermal
  * status and headroom (PowerManager, API 29 / 30), memory (ActivityManager, /proc/self/statm) and memory warnings
- * (ComponentCallbacks2.onTrimMemory / onLowMemory), safe area (WindowInsets / DisplayCutout).
+ * (ComponentCallbacks2.onTrimMemory / onLowMemory), safe area (WindowInsets / DisplayCutout), game mode and game
+ * state (GameManager, API 31 / 33), performance hints (ADPF PerformanceHintManager, API 31).
  *
  * Mirrors the desktop / iOS core (src/native/di_core.cpp): one listener per kind, the battery and thermal listeners
  * are called right away, simulations override the real values until device_info_simulate_clear().
@@ -36,24 +42,28 @@ import java.io.FileReader;
  */
 public class GMDeviceInfo extends GMDeviceInfoInternal {
     private static final String TAG = "GMDeviceInfo";
-    private static final String VERSION = "1.0.0";
+    private static final String VERSION = "1.1.0";
 
     // DeviceBatteryState / DevicePowerSource / DeviceMemoryPressure / DeviceInfoError values
     private static final int BS_UNKNOWN = 0, BS_DISCHARGING = 1, BS_CHARGING = 2, BS_FULL = 3, BS_NOT_CHARGING = 4, BS_NO_BATTERY = 5;
     private static final int PS_UNKNOWN = 0, PS_BATTERY = 1, PS_MAINS = 2, PS_USB = 3, PS_WIRELESS = 4, PS_DOCK = 5;
     private static final int MP_UNKNOWN = -1, MP_NORMAL = 0, MP_WARNING = 1, MP_CRITICAL = 2;
-    private static final int OK = 0, UNSUPPORTED = -1, INVALID_ARGUMENT = -2;
+    private static final int OK = 0, UNSUPPORTED = -1, INVALID_ARGUMENT = -2, NO_SESSION = -3, FAILED = -4;
+    private static final int GM_UNKNOWN = -1;
 
     private final Object lock = new Object();
 
-    private GMFunction batteryCb, thermalCb, memoryCb;
+    private GMFunction batteryCb, thermalCb, memoryCb, powerCb;
 
     private boolean simBattery, simThermal, simMemory;
     private DeviceBatteryInfo simB;
     private int simThermalState, simPressure;
+    private boolean simPower, simPowerSaver;
+    private int simGameMode = GM_UNKNOWN;
 
     private DeviceBatteryInfo lastB;
     private DeviceThermalInfo lastT;
+    private DevicePowerInfo lastP;
 
     private BroadcastReceiver batteryReceiver;
     private ComponentCallbacks2 memoryCallbacks;
@@ -63,9 +73,14 @@ public class GMDeviceInfo extends GMDeviceInfoInternal {
 
     private DeviceInfo device;
 
-    // getThermalHeadroom() answers NaN when called more than about once a second: keep the last value
-    private float headroom = -1f;
+    // getThermalHeadroom() answers NaN when called again within about a second (whatever the forecast): one real call
+    // per 1.1 s at most, and the last value of each forecast for calls in between
+    private final HashMap<Integer, Float> headroomByForecast = new HashMap<>();
     private long headroomTime = 0;
+
+    // ADPF performance hint session (API 31+): android.os.PerformanceHintManager.Session, kept as Object so the class
+    // loads on older Android
+    private Object perfSession;
 
     // ---------------------------------------------------------------------------------------------------------------
     // Helpers
@@ -134,7 +149,49 @@ public class GMDeviceInfo extends GMDeviceInfoInternal {
     // Readings
     // ---------------------------------------------------------------------------------------------------------------
 
+    // Each reading asks the system several times over Binder (about 0.6 to 2.5 ms on the emulator): keep it for a moment.
+    // The broadcast receiver and the thermal listener drop the copies when something changes.
+    private static final long BATTERY_CACHE_MS = 250, THERMAL_CACHE_MS = 250, MEMORY_CACHE_MS = 200;
+    private DeviceBatteryInfo cachedB;
+    private DeviceThermalInfo cachedT;
+    private DeviceMemoryInfo cachedM;
+    private long cachedBTime, cachedTTime, cachedMTime;
+    private int lowRam = -1; // ActivityManager.isLowRamDevice() never changes
+
+    private void dropCaches() {
+        synchronized (lock) {
+            cachedB = null;
+            cachedT = null;
+        }
+    }
+
     private DeviceBatteryInfo readBattery() {
+        long now = android.os.SystemClock.uptimeMillis();
+        synchronized (lock) {
+            if (cachedB != null && now - cachedBTime < BATTERY_CACHE_MS) return cachedB;
+        }
+        DeviceBatteryInfo b = readBatteryNow();
+        synchronized (lock) {
+            cachedB = b;
+            cachedBTime = now;
+        }
+        return b;
+    }
+
+    private DeviceThermalInfo readThermal() {
+        long now = android.os.SystemClock.uptimeMillis();
+        synchronized (lock) {
+            if (cachedT != null && now - cachedTTime < THERMAL_CACHE_MS) return cachedT;
+        }
+        DeviceThermalInfo t = readThermalNow();
+        synchronized (lock) {
+            cachedT = t;
+            cachedTTime = now;
+        }
+        return t;
+    }
+
+    private DeviceBatteryInfo readBatteryNow() {
         Context ctx = context();
         if (ctx == null) return unknownBattery();
         Intent i = batteryIntent(ctx);
@@ -184,7 +241,7 @@ public class GMDeviceInfo extends GMDeviceInfoInternal {
                 hasTemp ? temp / 10.0 : 0, hasTemp, false);
     }
 
-    private DeviceThermalInfo readThermal() {
+    private DeviceThermalInfo readThermalNow() {
         Context ctx = context();
         double temp = 0;
         boolean hasTemp = false;
@@ -201,18 +258,81 @@ public class GMDeviceInfo extends GMDeviceInfoInternal {
         if (pm == null) return new DeviceThermalInfo(false, -1, -1, -1, temp, hasTemp, false);
         int status = pm.getCurrentThermalStatus();
         double head = -1;
-        if (Build.VERSION.SDK_INT >= 30) {
-            synchronized (lock) {
-                long now = System.currentTimeMillis();
-                if (now - headroomTime >= 1500) {
-                    float h = pm.getThermalHeadroom(10);
-                    headroomTime = now;
-                    headroom = (Float.isNaN(h) || h < 0) ? -1f : h;
-                }
-                head = headroom;
-            }
-        }
+        if (Build.VERSION.SDK_INT >= 30) head = headroom(pm, 10);
         return new DeviceThermalInfo(true, mapThermalStatus(status), status, head, temp, hasTemp, false);
+    }
+
+    private double headroom(PowerManager pm, int forecast) {
+        if (Build.VERSION.SDK_INT < 30 || pm == null) return -1;
+        synchronized (lock) {
+            long now = System.currentTimeMillis();
+            if (now - headroomTime >= 1100) {
+                headroomTime = now;
+                float h = -1f;
+                try {
+                    h = pm.getThermalHeadroom(forecast);
+                } catch (Exception e) {
+                    Log.w(TAG, "getThermalHeadroom: " + e);
+                }
+                headroomByForecast.put(forecast, (Float.isNaN(h) || h < 0) ? -1f : h);
+            }
+            Float v = headroomByForecast.get(forecast);
+            return v != null ? v : -1;
+        }
+    }
+
+    private static int readGameMode(Context ctx) {
+        if (ctx == null || Build.VERSION.SDK_INT < 31) return GM_UNKNOWN;
+        try {
+            GameManager gm = ctx.getSystemService(GameManager.class);
+            return gm != null ? gm.getGameMode() : GM_UNKNOWN;
+        } catch (Exception e) {
+            return GM_UNKNOWN;
+        }
+    }
+
+    private static PerformanceHintManager hintManager(Context ctx) {
+        if (ctx == null || Build.VERSION.SDK_INT < 31) return null;
+        try {
+            return ctx.getSystemService(PerformanceHintManager.class);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private DevicePowerInfo readPower() {
+        Context ctx = context();
+        PowerManager pm = ctx != null ? (PowerManager) ctx.getSystemService(Context.POWER_SERVICE) : null;
+        boolean saverSupported = pm != null;
+        boolean saver = pm != null && pm.isPowerSaveMode();
+        synchronized (lock) {
+            if (simBattery && !simPower) saver = simB.low_power_mode(); // the power saver follows a simulated battery
+        }
+        int mode = readGameMode(ctx);
+        PerformanceHintManager hm = hintManager(ctx);
+        long rate = hm != null && Build.VERSION.SDK_INT >= 31 ? hm.getPreferredUpdateRateNanos() : -1;
+        boolean hint = rate > 0; // -1 when the device has no ADPF support
+        boolean active;
+        boolean sim, simSaver;
+        int simMode;
+        synchronized (lock) {
+            active = perfSession != null;
+            sim = simPower;
+            simSaver = simPowerSaver;
+            simMode = simGameMode;
+        }
+        if (sim) {
+            saverSupported = true;
+            saver = simSaver;
+            mode = simMode;
+        }
+        return new DevicePowerInfo(saverSupported, saver, mode, ctx != null && Build.VERSION.SDK_INT >= 33, hint, active,
+                hint ? rate / 1000.0 : -1, sim);
+    }
+
+    private static boolean powerDiffers(DevicePowerInfo a, DevicePowerInfo b) {
+        return a.power_saver_supported() != b.power_saver_supported() || a.power_saver() != b.power_saver()
+                || a.game_mode() != b.game_mode() || a.simulated() != b.simulated();
     }
 
     private ActivityManager.MemoryInfo memoryInfo(Context ctx) {
@@ -225,6 +345,26 @@ public class GMDeviceInfo extends GMDeviceInfoInternal {
     }
 
     private DeviceMemoryInfo readMemory() {
+        long now = android.os.SystemClock.uptimeMillis();
+        DeviceMemoryInfo m;
+        synchronized (lock) {
+            m = (cachedM != null && now - cachedMTime < MEMORY_CACHE_MS) ? cachedM : null;
+        }
+        if (m == null) {
+            m = readMemoryNow();
+            synchronized (lock) {
+                cachedM = m;
+                cachedMTime = now;
+            }
+        }
+        synchronized (lock) {
+            if (simMemory)
+                return new DeviceMemoryInfo(m.total(), m.available(), m.app_used(), m.app_available(), simPressure, simPressure == MP_CRITICAL, m.low_ram_device());
+        }
+        return m;
+    }
+
+    private DeviceMemoryInfo readMemoryNow() {
         Context ctx = context();
         double used = readAppResident();
         Runtime rt = Runtime.getRuntime();
@@ -234,13 +374,8 @@ public class GMDeviceInfo extends GMDeviceInfoInternal {
         ActivityManager am = (ActivityManager) ctx.getSystemService(Context.ACTIVITY_SERVICE);
         int pressure = mi.lowMemory ? MP_CRITICAL : (mi.availMem < mi.threshold * 2 ? MP_WARNING : MP_NORMAL);
         boolean low = mi.lowMemory;
-        synchronized (lock) {
-            if (simMemory) {
-                pressure = simPressure;
-                low = simPressure == MP_CRITICAL;
-            }
-        }
-        return new DeviceMemoryInfo((double) mi.totalMem, (double) mi.availMem, used, javaLeft, pressure, low, am != null && am.isLowRamDevice());
+        if (lowRam < 0) lowRam = (am != null && am.isLowRamDevice()) ? 1 : 0;
+        return new DeviceMemoryInfo((double) mi.totalMem, (double) mi.availMem, used, javaLeft, pressure, low, lowRam == 1);
     }
 
     private DeviceBatteryInfo batteryNow() {
@@ -267,7 +402,7 @@ public class GMDeviceInfo extends GMDeviceInfoInternal {
         GMFunction fn;
         synchronized (lock) {
             if (batteryCb == null) return;
-            if (!force && lastB != null && !batteryDiffers(b, lastB)) return;
+            if (!force && (lastB == null || !batteryDiffers(b, lastB))) return; // null: the listen call sends the first one
             lastB = b;
             fn = batteryCb;
         }
@@ -279,11 +414,26 @@ public class GMDeviceInfo extends GMDeviceInfoInternal {
         GMFunction fn;
         synchronized (lock) {
             if (thermalCb == null) return;
-            if (!force && lastT != null && !thermalDiffers(t, lastT)) return;
+            if (!force && (lastT == null || !thermalDiffers(t, lastT))) return;
             lastT = t;
             fn = thermalCb;
         }
         fn.call(t);
+    }
+
+    private void deliverPower(boolean force) {
+        synchronized (lock) {
+            if (powerCb == null) return;
+        }
+        DevicePowerInfo p = readPower();
+        GMFunction fn;
+        synchronized (lock) {
+            if (powerCb == null) return;
+            if (!force && (lastP == null || !powerDiffers(p, lastP))) return;
+            lastP = p;
+            fn = powerCb;
+        }
+        fn.call(p);
     }
 
     private void deliverMemory(int pressure, String source, int platformLevel, boolean simulated) {
@@ -305,8 +455,10 @@ public class GMDeviceInfo extends GMDeviceInfoInternal {
                 batteryReceiver = new BroadcastReceiver() {
                     @Override
                     public void onReceive(Context c, Intent intent) {
+                        dropCaches();
                         deliverBattery(false);
                         deliverThermal(false); // the battery temperature is part of the thermal info
+                        deliverPower(false); // ACTION_POWER_SAVE_MODE_CHANGED
                     }
                 };
                 IntentFilter f = new IntentFilter(Intent.ACTION_BATTERY_CHANGED);
@@ -339,7 +491,7 @@ public class GMDeviceInfo extends GMDeviceInfoInternal {
             if (thermalListener == null && Build.VERSION.SDK_INT >= 29) {
                 PowerManager pm = (PowerManager) ctx.getSystemService(Context.POWER_SERVICE);
                 if (pm != null) {
-                    PowerManager.OnThermalStatusChangedListener l = status -> deliverThermal(false);
+                    PowerManager.OnThermalStatusChangedListener l = status -> { dropCaches(); deliverThermal(false); };
                     try {
                         pm.addThermalStatusListener(ctx.getMainExecutor(), l);
                         thermalListener = l;
@@ -348,21 +500,23 @@ public class GMDeviceInfo extends GMDeviceInfoInternal {
                     }
                 }
             }
-            // the headroom has no listener: read it every 2 s while someone listens to thermal changes
-            if (pollThread == null && Build.VERSION.SDK_INT >= 30) {
+            // the headroom and the game mode have no listener: read them every 2 s while someone listens
+            if (pollThread == null) {
                 pollThread = new HandlerThread("GMDeviceInfo");
                 pollThread.start();
                 pollHandler = new Handler(pollThread.getLooper());
                 pollHandler.postDelayed(new Runnable() {
                     @Override
                     public void run() {
-                        boolean listening;
+                        boolean thermal, power;
                         Handler h;
                         synchronized (lock) {
-                            listening = thermalCb != null;
+                            thermal = thermalCb != null && Build.VERSION.SDK_INT >= 30;
+                            power = powerCb != null;
                             h = pollHandler;
                         }
-                        if (listening) deliverThermal(false);
+                        if (thermal) deliverThermal(false);
+                        if (power) deliverPower(false);
                         if (h != null) h.postDelayed(this, 2000);
                     }
                 }, 2000);
@@ -468,9 +622,138 @@ public class GMDeviceInfo extends GMDeviceInfoInternal {
     public int device_info_memory_pressure() { return readMemory().pressure(); }
 
     @Override
-    public double device_info_memory_available() {
-        ActivityManager.MemoryInfo mi = memoryInfo(context());
-        return mi != null ? (double) mi.availMem : -1;
+    public double device_info_memory_available() { return readMemory().available(); }
+
+    @Override
+    public DevicePowerInfo device_info_get_power() { return readPower(); }
+
+    @Override
+    public boolean device_info_power_saver() { return readPower().power_saver(); }
+
+    @Override
+    public int device_info_game_mode() { return readPower().game_mode(); }
+
+    @Override
+    public double device_info_thermal_headroom(int forecast_seconds) {
+        if (forecast_seconds < 0 || forecast_seconds > 60) return -1;
+        Context ctx = context();
+        if (ctx == null || Build.VERSION.SDK_INT < 30) return -1;
+        return headroom((PowerManager) ctx.getSystemService(Context.POWER_SERVICE), forecast_seconds);
+    }
+
+    private static boolean validTimeUs(double us) { return us >= 100.0 && us <= 1000000.0; }
+
+    @Override
+    public int device_info_perf_session_create(double target_us) {
+        if (!validTimeUs(target_us)) return INVALID_ARGUMENT;
+        PerformanceHintManager hm = hintManager(context());
+        if (hm == null || hm.getPreferredUpdateRateNanos() <= 0) return UNSUPPORTED;
+        device_info_perf_session_close();
+        try {
+            // the calling thread is the game thread: that is the one whose work the reports measure
+            PerformanceHintManager.Session session = hm.createHintSession(new int[] { Process.myTid() }, (long) (target_us * 1000.0));
+            if (session == null) return FAILED;
+            synchronized (lock) {
+                perfSession = session;
+            }
+            return OK;
+        } catch (Exception e) {
+            Log.w(TAG, "createHintSession: " + e);
+            return FAILED;
+        }
+    }
+
+    private PerformanceHintManager.Session session() {
+        synchronized (lock) {
+            return (PerformanceHintManager.Session) perfSession;
+        }
+    }
+
+    @Override
+    public int device_info_perf_report_work(double actual_us) {
+        if (Build.VERSION.SDK_INT < 31) return UNSUPPORTED;
+        if (!(actual_us > 0.0 && actual_us <= 60000000.0)) return INVALID_ARGUMENT;
+        PerformanceHintManager.Session s = session();
+        if (s == null) return hintManager(context()) == null ? UNSUPPORTED : NO_SESSION;
+        try {
+            s.reportActualWorkDuration((long) (actual_us * 1000.0));
+            return OK;
+        } catch (Exception e) {
+            Log.w(TAG, "reportActualWorkDuration: " + e);
+            return FAILED;
+        }
+    }
+
+    @Override
+    public int device_info_perf_update_target(double target_us) {
+        if (Build.VERSION.SDK_INT < 31) return UNSUPPORTED;
+        if (!validTimeUs(target_us)) return INVALID_ARGUMENT;
+        PerformanceHintManager.Session s = session();
+        if (s == null) return hintManager(context()) == null ? UNSUPPORTED : NO_SESSION;
+        try {
+            s.updateTargetWorkDuration((long) (target_us * 1000.0));
+            return OK;
+        } catch (Exception e) {
+            Log.w(TAG, "updateTargetWorkDuration: " + e);
+            return FAILED;
+        }
+    }
+
+    @Override
+    public int device_info_perf_session_close() {
+        Object s;
+        synchronized (lock) {
+            s = perfSession;
+            perfSession = null;
+        }
+        if (s == null) return NO_SESSION;
+        try {
+            ((PerformanceHintManager.Session) s).close();
+        } catch (Exception e) {
+            Log.w(TAG, "close hint session: " + e);
+        }
+        return OK;
+    }
+
+    @Override
+    public int device_info_set_game_state(boolean is_loading, int mode) {
+        if (mode < 0 || mode > 4) return INVALID_ARGUMENT;
+        Context ctx = context();
+        if (ctx == null || Build.VERSION.SDK_INT < 33) return UNSUPPORTED;
+        try {
+            GameManager gm = ctx.getSystemService(GameManager.class);
+            if (gm == null) return UNSUPPORTED;
+            gm.setGameState(new GameState(is_loading, mode));
+            return OK;
+        } catch (Exception e) {
+            Log.w(TAG, "setGameState: " + e);
+            return FAILED;
+        }
+    }
+
+    @Override
+    public int device_info_power_listen(GMFunction callback) {
+        GMFunction old;
+        synchronized (lock) {
+            old = powerCb;
+            powerCb = callback;
+            lastP = null;
+        }
+        if (old != null && old != callback) old.release();
+        ensureStarted();
+        deliverPower(true);
+        return context() != null ? OK : UNSUPPORTED;
+    }
+
+    @Override
+    public void device_info_power_unlisten() {
+        GMFunction old;
+        synchronized (lock) {
+            old = powerCb;
+            powerCb = null;
+            lastP = null;
+        }
+        if (old != null) old.release();
     }
 
     @Override
@@ -561,6 +844,19 @@ public class GMDeviceInfo extends GMDeviceInfoInternal {
             simB = new DeviceBatteryInfo(true, level, state, source, plugged, low_power_mode, true, -1, -1, 0, false, true);
         }
         deliverBattery(true);
+        deliverPower(false); // the power saver follows the simulated battery's low power mode
+        return OK;
+    }
+
+    @Override
+    public int device_info_simulate_power(boolean power_saver, int game_mode) {
+        if (game_mode < -1 || game_mode > 4) return INVALID_ARGUMENT;
+        synchronized (lock) {
+            simPower = true;
+            simPowerSaver = power_saver;
+            simGameMode = game_mode;
+        }
+        deliverPower(true);
         return OK;
     }
 
@@ -588,14 +884,16 @@ public class GMDeviceInfo extends GMDeviceInfoInternal {
 
     @Override
     public void device_info_simulate_clear() {
-        boolean b, t;
+        boolean b, t, p;
         synchronized (lock) {
             b = simBattery;
             t = simThermal;
-            simBattery = simThermal = simMemory = false;
+            p = simPower || simBattery;
+            simBattery = simThermal = simMemory = simPower = false;
         }
         if (b) deliverBattery(false);
         if (t) deliverThermal(false);
+        if (p) deliverPower(false);
     }
 
     @Override
@@ -604,15 +902,18 @@ public class GMDeviceInfo extends GMDeviceInfoInternal {
     @Override
     public void device_info_shutdown() {
         Context ctx = context();
-        GMFunction b, t, m;
+        device_info_perf_session_close();
+        GMFunction b, t, m, p;
         synchronized (lock) {
             b = batteryCb;
             t = thermalCb;
             m = memoryCb;
-            batteryCb = thermalCb = memoryCb = null;
+            p = powerCb;
+            batteryCb = thermalCb = memoryCb = powerCb = null;
             lastB = null;
             lastT = null;
-            simBattery = simThermal = simMemory = false;
+            lastP = null;
+            simBattery = simThermal = simMemory = simPower = false;
             if (ctx != null) {
                 try {
                     if (batteryReceiver != null) ctx.unregisterReceiver(batteryReceiver);
@@ -637,5 +938,6 @@ public class GMDeviceInfo extends GMDeviceInfoInternal {
         if (b != null) b.release();
         if (t != null) t.release();
         if (m != null) m.release();
+        if (p != null) p.release();
     }
 }

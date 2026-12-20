@@ -27,6 +27,7 @@ void reset(gm_structs::DeviceThermalInfo& t);
 void reset(gm_structs::DeviceMemoryInfo& m);
 void reset(gm_structs::DeviceInfo& d);
 void reset(gm_structs::DeviceSafeArea& s);
+void reset(gm_structs::DevicePowerInfo& p);
 
 // ---- the shared core (di_core.cpp) -------------------------------------------------------------------------------
 // Platform notification handlers call these from any thread.

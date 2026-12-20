@@ -13,6 +13,7 @@
 using gm::wire::GMFunction;
 using namespace gm_structs;
 using gm_enums::DeviceBatteryState;
+using gm_enums::DeviceGameMode;
 using gm_enums::DeviceInfoError;
 using gm_enums::DeviceMemoryPressure;
 using gm_enums::DeviceThermalState;
@@ -74,6 +75,18 @@ void reset(DeviceInfo& d)
     d.has_battery = false;
 }
 
+void reset(DevicePowerInfo& p)
+{
+    p.power_saver_supported = false;
+    p.power_saver = false;
+    p.game_mode = (std::int32_t)DeviceGameMode::Unknown;
+    p.game_state_supported = false;
+    p.perf_hint_supported = false;
+    p.perf_session_active = false;
+    p.perf_preferred_rate_us = -1;
+    p.simulated = false;
+}
+
 void reset(DeviceSafeArea& s)
 {
     s.supported = false;
@@ -87,14 +100,17 @@ struct Core
 {
     std::mutex mtx;
 
-    GMFunction battery_cb, thermal_cb, memory_cb;
-    bool has_battery_cb = false, has_thermal_cb = false, has_memory_cb = false;
+    GMFunction battery_cb, thermal_cb, memory_cb, power_cb;
+    bool has_battery_cb = false, has_thermal_cb = false, has_memory_cb = false, has_power_cb = false;
 
     // simulation
     bool sim_battery = false, sim_thermal = false, sim_memory = false;
     DeviceBatteryInfo sim_b{};
     std::int32_t sim_t_state = 0;
     std::int32_t sim_pressure = 0;
+    bool sim_power = false;
+    bool sim_power_saver = false;
+    std::int32_t sim_game_mode = -1;
 
     // what the listeners were last told
     DeviceBatteryInfo last_b{};
@@ -102,6 +118,8 @@ struct Core
     DeviceThermalInfo last_t{};
     bool last_t_valid = false;
     std::int32_t last_pressure = -2; // -2: not sampled yet
+    DevicePowerInfo last_p{};
+    bool last_p_valid = false;
 
     // monitor thread
     double interval = 2.0;
@@ -198,6 +216,53 @@ DeviceThermalInfo thermal_now()
     return t;
 }
 
+// Power info as the game should see it. The power saver is the battery's low power mode (simulated battery
+// included) unless device_info_simulate_power overrides it. Desktop and iOS have no game modes or performance hints.
+DevicePowerInfo power_now()
+{
+    Core& c = core();
+    const DeviceBatteryInfo b = battery_now();
+    DevicePowerInfo p;
+    reset(p);
+    p.power_saver_supported = b.low_power_mode_supported;
+    p.power_saver = b.low_power_mode;
+    std::lock_guard<std::mutex> lock(c.mtx);
+    if (c.sim_power)
+    {
+        p.power_saver_supported = true;
+        p.power_saver = c.sim_power_saver;
+        p.game_mode = c.sim_game_mode;
+        p.simulated = true;
+    }
+    return p;
+}
+
+bool power_differs(const DevicePowerInfo& a, const DevicePowerInfo& b)
+{
+    return a.power_saver_supported != b.power_saver_supported || a.power_saver != b.power_saver ||
+           a.game_mode != b.game_mode || a.simulated != b.simulated;
+}
+
+void deliver_power(bool force)
+{
+    Core& c = core();
+    {
+        std::lock_guard<std::mutex> lock(c.mtx);
+        if (!c.has_power_cb) return;
+    }
+    DevicePowerInfo p = power_now();
+    GMFunction fn;
+    {
+        std::lock_guard<std::mutex> lock(c.mtx);
+        if (!c.has_power_cb) return;
+        if (!force && (!c.last_p_valid || !power_differs(p, c.last_p))) return;
+        c.last_p = p;
+        c.last_p_valid = true;
+        fn = c.power_cb;
+    }
+    fn.call(p);
+}
+
 void deliver_battery(bool force)
 {
     Core& c = core();
@@ -206,7 +271,8 @@ void deliver_battery(bool force)
     {
         std::lock_guard<std::mutex> lock(c.mtx);
         if (!c.has_battery_cb) return;
-        if (!force && c.last_b_valid && !battery_differs(b, c.last_b)) return;
+        // not valid yet: the listen call sends the first one (the monitor thread must not send it twice)
+        if (!force && (!c.last_b_valid || !battery_differs(b, c.last_b))) return;
         c.last_b = b;
         c.last_b_valid = true;
         fn = c.battery_cb;
@@ -222,7 +288,7 @@ void deliver_thermal(bool force)
     {
         std::lock_guard<std::mutex> lock(c.mtx);
         if (!c.has_thermal_cb) return;
-        if (!force && c.last_t_valid && !thermal_differs(t, c.last_t)) return;
+        if (!force && (!c.last_t_valid || !thermal_differs(t, c.last_t))) return;
         c.last_t = t;
         c.last_t_valid = true;
         fn = c.thermal_cb;
@@ -270,7 +336,7 @@ void monitor_main()
             const auto wait = std::chrono::milliseconds((long long)(c.interval * 1000.0));
             c.cv.wait_for(lock, wait, [&] { return c.stop || c.woken; });
             c.woken = false;
-            if (c.stop || (!c.has_battery_cb && !c.has_thermal_cb && !c.has_memory_cb))
+            if (c.stop || (!c.has_battery_cb && !c.has_thermal_cb && !c.has_memory_cb && !c.has_power_cb))
             {
                 c.running = false;
                 return;
@@ -279,6 +345,7 @@ void monitor_main()
         deliver_battery(false);
         deliver_thermal(false);
         check_memory();
+        deliver_power(false);
     }
 }
 
@@ -305,6 +372,7 @@ void ensure_running()
 }
 
 bool valid_battery_state(std::int32_t s) { return s >= 0 && s <= 5; }
+bool valid_time_us(double us) { return us >= 100.0 && us <= 1000000.0; }
 } // namespace
 
 // ---- called by platform notification handlers ------------------------------------------------------------------
@@ -377,6 +445,46 @@ DeviceInfo api_get_device()
     c.device = d;
     c.device_valid = true;
     return d;
+}
+
+DevicePowerInfo api_get_power() { return power_now(); }
+bool api_power_saver() { return power_now().power_saver; }
+std::int32_t api_game_mode() { return power_now().game_mode; }
+
+// No platform this core runs on (Windows, macOS, Linux, iOS) has a thermal headroom forecast
+double api_thermal_headroom(std::int32_t forecast_seconds)
+{
+    (void)forecast_seconds;
+    return -1;
+}
+
+// Performance hints and game state are Android only (GMDeviceInfo.java): here they check their arguments the same
+// way, then answer Unsupported
+std::int32_t api_perf_session_create(double target_us)
+{
+    if (!valid_time_us(target_us)) return (std::int32_t)DeviceInfoError::InvalidArgument;
+    return (std::int32_t)DeviceInfoError::Unsupported;
+}
+
+std::int32_t api_perf_report_work(double actual_us)
+{
+    if (!(actual_us > 0.0 && actual_us <= 60000000.0)) return (std::int32_t)DeviceInfoError::InvalidArgument;
+    return (std::int32_t)DeviceInfoError::Unsupported;
+}
+
+std::int32_t api_perf_update_target(double target_us)
+{
+    if (!valid_time_us(target_us)) return (std::int32_t)DeviceInfoError::InvalidArgument;
+    return (std::int32_t)DeviceInfoError::Unsupported;
+}
+
+std::int32_t api_perf_session_close() { return (std::int32_t)DeviceInfoError::NoSession; }
+
+std::int32_t api_set_game_state(bool is_loading, std::int32_t mode)
+{
+    (void)is_loading;
+    if (mode < 0 || mode > 4) return (std::int32_t)DeviceInfoError::InvalidArgument;
+    return (std::int32_t)DeviceInfoError::Unsupported;
 }
 
 DeviceSafeArea api_get_safe_area()
@@ -460,6 +568,30 @@ void api_memory_unlisten()
     c.has_memory_cb = false;
 }
 
+std::int32_t api_power_listen(const GMFunction& callback)
+{
+    Core& c = core();
+    {
+        std::lock_guard<std::mutex> lock(c.mtx);
+        c.power_cb = callback;
+        c.has_power_cb = true;
+        c.last_p_valid = false;
+    }
+    ensure_running();
+    deliver_power(true);
+    const bool events = plat_battery_events() && read_battery_real().low_power_mode_supported;
+    return (std::int32_t)(events ? DeviceInfoError::Ok : DeviceInfoError::Unsupported);
+}
+
+void api_power_unlisten()
+{
+    Core& c = core();
+    std::lock_guard<std::mutex> lock(c.mtx);
+    c.power_cb = nullptr;
+    c.has_power_cb = false;
+    c.last_p_valid = false;
+}
+
 std::int32_t api_set_poll_interval(double seconds)
 {
     if (!(seconds >= 0.25 && seconds <= 60.0)) return (std::int32_t)DeviceInfoError::InvalidArgument;
@@ -494,6 +626,21 @@ std::int32_t api_simulate_battery(double level, std::int32_t state, bool low_pow
         c.sim_b = b;
     }
     deliver_battery(true);
+    deliver_power(false); // the power saver follows the simulated battery's low power mode
+    return (std::int32_t)DeviceInfoError::Ok;
+}
+
+std::int32_t api_simulate_power(bool power_saver, std::int32_t game_mode)
+{
+    if (game_mode < -1 || game_mode > 4) return (std::int32_t)DeviceInfoError::InvalidArgument;
+    Core& c = core();
+    {
+        std::lock_guard<std::mutex> lock(c.mtx);
+        c.sim_power = true;
+        c.sim_power_saver = power_saver;
+        c.sim_game_mode = game_mode;
+    }
+    deliver_power(true);
     return (std::int32_t)DeviceInfoError::Ok;
 }
 
@@ -541,12 +688,13 @@ std::int32_t api_simulate_memory_warning(std::int32_t pressure)
 void api_simulate_clear()
 {
     Core& c = core();
-    bool b = false, t = false;
+    bool b = false, t = false, p = false;
     {
         std::lock_guard<std::mutex> lock(c.mtx);
         b = c.sim_battery;
         t = c.sim_thermal;
-        c.sim_battery = c.sim_thermal = false;
+        p = c.sim_power || c.sim_battery;
+        c.sim_battery = c.sim_thermal = c.sim_power = false;
         if (c.sim_memory)
         {
             c.sim_memory = false;
@@ -555,6 +703,7 @@ void api_simulate_clear()
     }
     if (b) deliver_battery(false); // `simulated` differs, so listeners hear about the real state
     if (t) deliver_thermal(false);
+    if (p) deliver_power(false);
 }
 
 void api_shutdown()
@@ -565,10 +714,11 @@ void api_shutdown()
         c.battery_cb = nullptr;
         c.thermal_cb = nullptr;
         c.memory_cb = nullptr;
-        c.has_battery_cb = c.has_thermal_cb = c.has_memory_cb = false;
-        c.last_b_valid = c.last_t_valid = false;
+        c.power_cb = nullptr;
+        c.has_battery_cb = c.has_thermal_cb = c.has_memory_cb = c.has_power_cb = false;
+        c.last_b_valid = c.last_t_valid = c.last_p_valid = false;
         c.last_pressure = -2;
-        c.sim_battery = c.sim_thermal = c.sim_memory = false;
+        c.sim_battery = c.sim_thermal = c.sim_memory = c.sim_power = false;
         c.stop = true;
     }
     c.cv.notify_all();

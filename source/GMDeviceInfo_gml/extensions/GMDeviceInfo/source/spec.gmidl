@@ -26,7 +26,11 @@ enum DeviceInfoError : int32
     // The platform cannot tell this (the listener is still registered: simulated events still arrive)
     Unsupported = -1,
     // A value out of range (an enum member that does not exist, a level outside 0..1...)
-    InvalidArgument = -2
+    InvalidArgument = -2,
+    // A performance call with no performance session open (device_info_perf_session_create first)
+    NoSession = -3,
+    // The system refused the request (for example Android gave no performance session)
+    Failed = -4
 }
 
 [global, bind = typed_gml]
@@ -96,6 +100,38 @@ enum DeviceFormFactor : int32
     // A computer with a battery
     Laptop = 4,
     Tv = 5
+}
+
+// The game mode the player picked for this game (Android 12+ GameManager.getGameMode)
+[global, bind = typed_gml]
+enum DeviceGameMode : int32
+{
+    // The platform has no game modes (everything but Android 12+)
+    Unknown = -1,
+    // Android: the game has not told the system it supports game modes, or the device has none
+    Unsupported = 0,
+    Standard = 1,
+    // The player wants the best frame rate
+    Performance = 2,
+    // The player wants the battery to last longer
+    Battery = 3,
+    // The player's own settings (Android 14+)
+    Custom = 4
+}
+
+// What the game is doing, for device_info_set_game_state (Android 13+ GameState modes)
+[global, bind = typed_gml]
+enum DeviceGameStateMode : int32
+{
+    Unknown = 0,
+    // Not in play (menus, idle)
+    None = 1,
+    // In play, and an interruption (a notification, a call) is fine
+    GameplayInterruptible = 2,
+    // In play, and an interruption would hurt (a match, a race)
+    GameplayUninterruptible = 3,
+    // Showing content that is not play (a cutscene, a video)
+    Content = 4
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -247,6 +283,30 @@ class `[[DeviceSafeArea]]` prototype Object
     [field] property height : real { get; set; }
 }
 
+// device_info_get_power() and the power callback: the power-saving and performance settings that should change how
+// hard the game works
+[global]
+class `[[DevicePowerInfo]]` prototype Object
+{
+    // false when the platform has no power saver or does not tell (HTML5, Linux without a platform profile)
+    [field] property power_saver_supported : bool { get; set; }
+    // Battery Saver (Android), Low Power Mode (iOS, macOS 12+), Energy / Battery Saver (Windows 10+), the "low-power"
+    // platform profile (Linux). The same value as DeviceBatteryInfo.low_power_mode
+    [field] property power_saver : bool { get; set; }
+    // DeviceGameMode (Unknown off Android 12+)
+    [field] property game_mode : int32 { get; set; }
+    // true when device_info_set_game_state() reaches the system (Android 13+)
+    [field] property game_state_supported : bool { get; set; }
+    // true when the platform has a performance hint API (Android 12+ with ADPF support on the device)
+    [field] property perf_hint_supported : bool { get; set; }
+    // true while a performance session is open
+    [field] property perf_session_active : bool { get; set; }
+    // How often the system wants work reports, in microseconds; -1 when unknown or not supported
+    [field] property perf_preferred_rate_us : real { get; set; }
+    // true when the power saver or the game mode came from device_info_simulate_power()
+    [field] property simulated : bool { get; set; }
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // Snapshots (synchronous, cheap: call them every frame if you like)
 // ---------------------------------------------------------------------------------------------------------------------
@@ -265,6 +325,9 @@ function device_info_get_device() : gmval;
 
 [global, bind = typed_gml, type_hint = `DeviceSafeArea`]
 function device_info_get_safe_area() : gmval;
+
+[global, bind = typed_gml, type_hint = `DevicePowerInfo`]
+function device_info_get_power() : gmval;
 
 // Shortcuts that skip the struct: battery level 0..1 (-1 unknown), DeviceBatteryState, low power mode on,
 // DeviceThermalState, DeviceMemoryPressure, memory available to apps in bytes (-1 unknown)
@@ -285,6 +348,52 @@ function device_info_memory_pressure() : int32;
 
 [global, bind = typed_gml]
 function device_info_memory_available() : real;
+
+// Power saver on (Battery Saver, Low Power Mode...): the same as device_info_low_power_mode()
+[global, bind = typed_gml]
+function device_info_power_saver() : bool;
+
+// DeviceGameMode the player picked for this game (Unknown off Android 12+)
+[global, bind = typed_gml]
+function device_info_game_mode() : int32;
+
+// How close the device is to slowing itself down because of heat in `forecast_seconds` (0..60) from now: 0 = cool,
+// 1 = it slows down now (Android 11+ PowerManager.getThermalHeadroom; it may answer above 1). -1 when unknown, on
+// other platforms, or when forecast_seconds is outside 0..60. Android answers about once a second: calls in between
+// get the last value for the same forecast
+[global, bind = typed_gml]
+function device_info_thermal_headroom(forecast_seconds : int32) : real;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Performance hints (Android 12+ ADPF Performance Hint API). One session for the game thread: tell the system the
+// frame time you aim for and how long each frame's work really took, and it sets the CPU speed to fit. Elsewhere
+// every call answers Unsupported
+// ---------------------------------------------------------------------------------------------------------------------
+
+// Opens the session for the calling thread (the game thread) with a target work time per frame in microseconds
+// (16666 for 60 fps; 100..1000000). Opening again closes the old session first. Returns Ok, Unsupported (no ADPF on
+// this device or platform), InvalidArgument or Failed
+[global, bind = typed_gml]
+function device_info_perf_session_create(target_us : real) : int32;
+
+// The time this frame's work really took in microseconds (measure it with get_timer(), without the time waiting
+// for the screen). Call once a frame. Returns Ok, NoSession, InvalidArgument (not above 0) or Unsupported
+[global, bind = typed_gml]
+function device_info_perf_report_work(actual_us : real) : int32;
+
+// A new target work time in microseconds (the game changed its frame rate). Returns Ok, NoSession,
+// InvalidArgument or Unsupported
+[global, bind = typed_gml]
+function device_info_perf_update_target(target_us : real) : int32;
+
+// Closes the session (also done by device_info_shutdown). Returns Ok, or NoSession when none was open
+[global, bind = typed_gml]
+function device_info_perf_session_close() : int32;
+
+// Tells the system what the game is doing (Android 13+ GameManager.setGameState): `is_loading` while loading,
+// `mode` a DeviceGameStateMode. Returns Ok, Unsupported or InvalidArgument
+[global, bind = typed_gml]
+function device_info_set_game_state(is_loading : bool, mode : int32) : int32;
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Callbacks. One listener of each kind: listening again replaces it. Returns Ok, or Unsupported when the platform
@@ -314,6 +423,14 @@ function device_info_memory_listen(callback : func) : int32;
 [global, bind = typed_gml]
 function device_info_memory_unlisten() : unit;
 
+// callback(DevicePowerInfo): right away, then when the power saver or the game mode changes. Returns Ok, or
+// Unsupported when the platform has neither a power saver nor game modes
+[global, bind = typed_gml]
+function device_info_power_listen(callback : func) : int32;
+
+[global, bind = typed_gml]
+function device_info_power_unlisten() : unit;
+
 // How often desktop platforms (Windows, macOS, Linux) read the battery, thermal and memory state to call the
 // listeners, in seconds (0.25..60, default 2). Mobile platforms and browsers are told by the system and ignore it.
 // Returns Ok or InvalidArgument
@@ -338,7 +455,13 @@ function device_info_simulate_thermal(state : int32) : int32;
 [global, bind = typed_gml]
 function device_info_simulate_memory_warning(pressure : int32) : int32;
 
-// Back to real values: the battery and thermal listeners are called with the real state if it differs
+// Pretends the power saver is on or off and the player picked DeviceGameMode `game_mode` (Unknown..Custom): power
+// snapshots return it (simulated = true), and the power listener is called. Does not change the battery snapshot.
+// Returns Ok or InvalidArgument
+[global, bind = typed_gml]
+function device_info_simulate_power(power_saver : bool, game_mode : int32) : int32;
+
+// Back to real values: the battery, thermal and power listeners are called with the real state if it differs
 [global, bind = typed_gml]
 function device_info_simulate_clear() : unit;
 
@@ -346,7 +469,7 @@ function device_info_simulate_clear() : unit;
 // General
 // ---------------------------------------------------------------------------------------------------------------------
 
-// "GMDeviceInfo 1.0.0 (windows)"
+// "GMDeviceInfo 1.1.0 (windows)"
 [global, bind = typed_gml]
 function device_info_get_version() : string;
 

@@ -168,6 +168,17 @@ static void GMInjectSelectorsIntoSubclass(Class subclass, Class base)
     return 0;
 }
 
+- (double)__EXT_NATIVE__device_info_get_power:(char*)__ret_buffer arg1:(double)__ret_buffer_length
+{
+    gm_structs::DevicePowerInfo __result = [__impl device_info_get_power];
+
+    gm::byteio::BufferWriter __bw{__ret_buffer, static_cast<size_t>(__ret_buffer_length)};
+
+    // return: __result, type: struct DevicePowerInfo
+    gm::wire::codec::writeValue(__bw, __result);
+    return 0;
+}
+
 - (double)__EXT_NATIVE__device_info_battery_level
 {
     double __result = [__impl device_info_battery_level];
@@ -206,6 +217,62 @@ static void GMInjectSelectorsIntoSubclass(Class subclass, Class base)
 - (double)__EXT_NATIVE__device_info_memory_available
 {
     double __result = [__impl device_info_memory_available];
+
+    return static_cast<double>(__result);
+}
+
+- (double)__EXT_NATIVE__device_info_power_saver
+{
+    bool __result = [__impl device_info_power_saver];
+
+    return static_cast<double>(__result);
+}
+
+- (double)__EXT_NATIVE__device_info_game_mode
+{
+    std::int32_t __result = [__impl device_info_game_mode];
+
+    return static_cast<double>(__result);
+}
+
+- (double)__EXT_NATIVE__device_info_thermal_headroom:(double)forecast_seconds
+{
+    double __result = [__impl device_info_thermal_headroom:forecast_seconds];
+
+    return static_cast<double>(__result);
+}
+
+- (double)__EXT_NATIVE__device_info_perf_session_create:(double)target_us
+{
+    std::int32_t __result = [__impl device_info_perf_session_create:target_us];
+
+    return static_cast<double>(__result);
+}
+
+- (double)__EXT_NATIVE__device_info_perf_report_work:(double)actual_us
+{
+    std::int32_t __result = [__impl device_info_perf_report_work:actual_us];
+
+    return static_cast<double>(__result);
+}
+
+- (double)__EXT_NATIVE__device_info_perf_update_target:(double)target_us
+{
+    std::int32_t __result = [__impl device_info_perf_update_target:target_us];
+
+    return static_cast<double>(__result);
+}
+
+- (double)__EXT_NATIVE__device_info_perf_session_close
+{
+    std::int32_t __result = [__impl device_info_perf_session_close];
+
+    return static_cast<double>(__result);
+}
+
+- (double)__EXT_NATIVE__device_info_set_game_state:(double)is_loading arg1:(double)mode
+{
+    std::int32_t __result = [__impl device_info_set_game_state:is_loading mode:static_cast<std::int32_t>(mode)];
 
     return static_cast<double>(__result);
 }
@@ -267,6 +334,25 @@ static void GMInjectSelectorsIntoSubclass(Class subclass, Class base)
     return 0;
 }
 
+- (double)__EXT_NATIVE__device_info_power_listen:(char*)__arg_buffer arg1:(double)__arg_buffer_length
+{
+    gm::byteio::BufferReader __br{__arg_buffer, static_cast<size_t>(__arg_buffer_length)};
+
+    // field: callback, type: Function
+    gm::wire::GMFunction callback = gm::wire::codec::readFunction(__br, &__dispatch_queue);
+
+    std::int32_t __result = [__impl device_info_power_listen:callback];
+
+    return static_cast<double>(__result);
+}
+
+- (double)__EXT_NATIVE__device_info_power_unlisten
+{
+    [__impl device_info_power_unlisten];
+
+    return 0;
+}
+
 - (double)__EXT_NATIVE__device_info_set_poll_interval:(double)seconds
 {
     std::int32_t __result = [__impl device_info_set_poll_interval:seconds];
@@ -291,6 +377,13 @@ static void GMInjectSelectorsIntoSubclass(Class subclass, Class base)
 - (double)__EXT_NATIVE__device_info_simulate_memory_warning:(double)pressure
 {
     std::int32_t __result = [__impl device_info_simulate_memory_warning:pressure];
+
+    return static_cast<double>(__result);
+}
+
+- (double)__EXT_NATIVE__device_info_simulate_power:(double)power_saver arg1:(double)game_mode
+{
+    std::int32_t __result = [__impl device_info_simulate_power:power_saver game_mode:static_cast<std::int32_t>(game_mode)];
 
     return static_cast<double>(__result);
 }

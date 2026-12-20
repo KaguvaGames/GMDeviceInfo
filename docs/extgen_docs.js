@@ -29,6 +29,12 @@
  */
 
 /**
+ * @function_partial device_info_get_power
+ * @returns {Struct.DevicePowerInfo}
+ * @function_end
+ */
+
+/**
  * @function_partial device_info_battery_level
  * @returns {Real}
  * @function_end
@@ -60,6 +66,60 @@
 
 /**
  * @function_partial device_info_memory_available
+ * @returns {Real}
+ * @function_end
+ */
+
+/**
+ * @function_partial device_info_power_saver
+ * @returns {Bool}
+ * @function_end
+ */
+
+/**
+ * @function_partial device_info_game_mode
+ * @returns {Real}
+ * @function_end
+ */
+
+/**
+ * @function_partial device_info_thermal_headroom
+ * @param {Real} forecast_seconds
+ * @returns {Real}
+ * @function_end
+ */
+
+/**
+ * @function_partial device_info_perf_session_create
+ * @param {Real} target_us
+ * @returns {Real}
+ * @function_end
+ */
+
+/**
+ * @function_partial device_info_perf_report_work
+ * @param {Real} actual_us
+ * @returns {Real}
+ * @function_end
+ */
+
+/**
+ * @function_partial device_info_perf_update_target
+ * @param {Real} target_us
+ * @returns {Real}
+ * @function_end
+ */
+
+/**
+ * @function_partial device_info_perf_session_close
+ * @returns {Real}
+ * @function_end
+ */
+
+/**
+ * @function_partial device_info_set_game_state
+ * @param {Bool} is_loading
+ * @param {Real} mode
  * @returns {Real}
  * @function_end
  */
@@ -101,6 +161,18 @@
  */
 
 /**
+ * @function_partial device_info_power_listen
+ * @param {Function} callback
+ * @returns {Real}
+ * @function_end
+ */
+
+/**
+ * @function_partial device_info_power_unlisten
+ * @function_end
+ */
+
+/**
  * @function_partial device_info_set_poll_interval
  * @param {Real} seconds
  * @returns {Real}
@@ -126,6 +198,14 @@
 /**
  * @function_partial device_info_simulate_memory_warning
  * @param {Real} pressure
+ * @returns {Real}
+ * @function_end
+ */
+
+/**
+ * @function_partial device_info_simulate_power
+ * @param {Bool} power_saver
+ * @param {Real} game_mode
  * @returns {Real}
  * @function_end
  */
@@ -229,10 +309,25 @@
  */
 
 /**
+ * @struct_partial DevicePowerInfo
+ * @member {Bool} power_saver_supported
+ * @member {Bool} power_saver
+ * @member {Real} game_mode
+ * @member {Bool} game_state_supported
+ * @member {Bool} perf_hint_supported
+ * @member {Bool} perf_session_active
+ * @member {Real} perf_preferred_rate_us
+ * @member {Bool} simulated
+ * @struct_end
+ */
+
+/**
  * @enum_partial DeviceInfoError
  * @member Ok
  * @member Unsupported
  * @member InvalidArgument
+ * @member NoSession
+ * @member Failed
  * @enum_end
  */
 
@@ -285,6 +380,27 @@
  * @member Desktop
  * @member Laptop
  * @member Tv
+ * @enum_end
+ */
+
+/**
+ * @enum_partial DeviceGameMode
+ * @member Unknown
+ * @member Unsupported
+ * @member Standard
+ * @member Performance
+ * @member Battery
+ * @member Custom
+ * @enum_end
+ */
+
+/**
+ * @enum_partial DeviceGameStateMode
+ * @member Unknown
+ * @member None
+ * @member GameplayInterruptible
+ * @member GameplayUninterruptible
+ * @member Content
  * @enum_end
  */
 

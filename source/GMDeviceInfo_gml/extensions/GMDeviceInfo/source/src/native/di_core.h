@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <string>
 
-#define DI_VERSION "1.0.0"
+#define DI_VERSION "1.1.0"
 
 namespace di
 {
@@ -13,6 +13,18 @@ gm_structs::DeviceThermalInfo api_get_thermal();
 gm_structs::DeviceMemoryInfo api_get_memory();
 gm_structs::DeviceInfo api_get_device();
 gm_structs::DeviceSafeArea api_get_safe_area();
+gm_structs::DevicePowerInfo api_get_power();
+bool api_power_saver();
+std::int32_t api_game_mode();
+double api_thermal_headroom(std::int32_t forecast_seconds);
+std::int32_t api_perf_session_create(double target_us);
+std::int32_t api_perf_report_work(double actual_us);
+std::int32_t api_perf_update_target(double target_us);
+std::int32_t api_perf_session_close();
+std::int32_t api_set_game_state(bool is_loading, std::int32_t mode);
+std::int32_t api_power_listen(const gm::wire::GMFunction& callback);
+void api_power_unlisten();
+std::int32_t api_simulate_power(bool power_saver, std::int32_t game_mode);
 double api_battery_level();
 std::int32_t api_battery_state();
 bool api_low_power_mode();

@@ -25,7 +25,7 @@ proxies.append({"$GMProxyFile": "", "%Name": "GMDeviceInfo.js", "name": "GMDevic
 f["ProxyFiles"] = proxies
 d["html5Props"] = False
 d["description"] = "Battery, thermal state, memory warnings, safe area and device facts"
-d["extensionVersion"] = "1.0.0"
+d["extensionVersion"] = "1.1.0"
 open(p, "w", encoding="utf-8", newline="\n").write(json.dumps(d, indent=2) + "\n")
 print("patched", p, [x["name"] + ":" + str(x["TargetMask"]) for x in proxies])
 

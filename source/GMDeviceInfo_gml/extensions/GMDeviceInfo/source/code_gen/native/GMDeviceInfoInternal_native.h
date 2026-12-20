@@ -19,7 +19,9 @@ namespace gm_enums
     {
         Ok = 0,
         Unsupported = -1,
-        InvalidArgument = -2
+        InvalidArgument = -2,
+        NoSession = -3,
+        Failed = -4
     };
 
     enum class DeviceBatteryState : std::int32_t
@@ -69,6 +71,25 @@ namespace gm_enums
         Tv = 5
     };
 
+    enum class DeviceGameMode : std::int32_t
+    {
+        Unknown = -1,
+        Unsupported = 0,
+        Standard = 1,
+        Performance = 2,
+        Battery = 3,
+        Custom = 4
+    };
+
+    enum class DeviceGameStateMode : std::int32_t
+    {
+        Unknown = 0,
+        None = 1,
+        GameplayInterruptible = 2,
+        GameplayUninterruptible = 3,
+        Content = 4
+    };
+
 }
 
 
@@ -80,6 +101,7 @@ namespace gm_structs
     struct DeviceMemoryEvent;
     struct DeviceInfo;
     struct DeviceSafeArea;
+    struct DevicePowerInfo;
 
     struct DeviceBatteryInfo
     {
@@ -155,6 +177,18 @@ namespace gm_structs
         double bottom;
         double width;
         double height;
+    };
+
+    struct DevicePowerInfo
+    {
+        bool power_saver_supported;
+        bool power_saver;
+        std::int32_t game_mode;
+        bool game_state_supported;
+        bool perf_hint_supported;
+        bool perf_session_active;
+        double perf_preferred_rate_us;
+        bool simulated;
     };
 
 }
@@ -337,6 +371,34 @@ namespace gm::wire::codec
         return obj;
     }
 
+    template<>
+    inline void writeValue<gm_structs::DevicePowerInfo>(gm::byteio::IByteWriter& _buf, const gm_structs::DevicePowerInfo& obj)
+    {
+        gm::wire::codec::writeValue(_buf, obj.power_saver_supported);
+        gm::wire::codec::writeValue(_buf, obj.power_saver);
+        gm::wire::codec::writeValue(_buf, obj.game_mode);
+        gm::wire::codec::writeValue(_buf, obj.game_state_supported);
+        gm::wire::codec::writeValue(_buf, obj.perf_hint_supported);
+        gm::wire::codec::writeValue(_buf, obj.perf_session_active);
+        gm::wire::codec::writeValue(_buf, obj.perf_preferred_rate_us);
+        gm::wire::codec::writeValue(_buf, obj.simulated);
+    }
+
+    template<>
+    inline gm_structs::DevicePowerInfo readValue<gm_structs::DevicePowerInfo>(gm::byteio::BufferReader& _buf)
+    {
+        gm_structs::DevicePowerInfo obj;
+        obj.power_saver_supported = gm::wire::codec::readValue<bool>(_buf);
+        obj.power_saver = gm::wire::codec::readValue<bool>(_buf);
+        obj.game_mode = gm::wire::codec::readValue<std::int32_t>(_buf);
+        obj.game_state_supported = gm::wire::codec::readValue<bool>(_buf);
+        obj.perf_hint_supported = gm::wire::codec::readValue<bool>(_buf);
+        obj.perf_session_active = gm::wire::codec::readValue<bool>(_buf);
+        obj.perf_preferred_rate_us = gm::wire::codec::readValue<double>(_buf);
+        obj.simulated = gm::wire::codec::readValue<bool>(_buf);
+        return obj;
+    }
+
 }
 
 namespace gm::wire::details
@@ -383,6 +445,13 @@ namespace gm::wire::details
         static constexpr std::uint32_t codec_id = 5;
     };
 
+    template<>
+    struct gm_struct_traits<gm_structs::DevicePowerInfo>
+    {
+        static constexpr bool is_gm_struct = true;
+        static constexpr std::uint32_t codec_id = 6;
+    };
+
 }
 
 gm_structs::DeviceBatteryInfo device_info_get_battery();
@@ -390,22 +459,34 @@ gm_structs::DeviceThermalInfo device_info_get_thermal();
 gm_structs::DeviceMemoryInfo device_info_get_memory();
 gm_structs::DeviceInfo device_info_get_device();
 gm_structs::DeviceSafeArea device_info_get_safe_area();
+gm_structs::DevicePowerInfo device_info_get_power();
 double device_info_battery_level();
 std::int32_t device_info_battery_state();
 bool device_info_low_power_mode();
 std::int32_t device_info_thermal_state();
 std::int32_t device_info_memory_pressure();
 double device_info_memory_available();
+bool device_info_power_saver();
+std::int32_t device_info_game_mode();
+double device_info_thermal_headroom(std::int32_t forecast_seconds);
+std::int32_t device_info_perf_session_create(double target_us);
+std::int32_t device_info_perf_report_work(double actual_us);
+std::int32_t device_info_perf_update_target(double target_us);
+std::int32_t device_info_perf_session_close();
+std::int32_t device_info_set_game_state(bool is_loading, std::int32_t mode);
 std::int32_t device_info_battery_listen(const gm::wire::GMFunction& callback);
 void device_info_battery_unlisten();
 std::int32_t device_info_thermal_listen(const gm::wire::GMFunction& callback);
 void device_info_thermal_unlisten();
 std::int32_t device_info_memory_listen(const gm::wire::GMFunction& callback);
 void device_info_memory_unlisten();
+std::int32_t device_info_power_listen(const gm::wire::GMFunction& callback);
+void device_info_power_unlisten();
 std::int32_t device_info_set_poll_interval(double seconds);
 std::int32_t device_info_simulate_battery(double level, std::int32_t state, bool low_power_mode);
 std::int32_t device_info_simulate_thermal(std::int32_t state);
 std::int32_t device_info_simulate_memory_warning(std::int32_t pressure);
+std::int32_t device_info_simulate_power(bool power_saver, std::int32_t game_mode);
 void device_info_simulate_clear();
 std::string device_info_get_version();
 void device_info_shutdown();

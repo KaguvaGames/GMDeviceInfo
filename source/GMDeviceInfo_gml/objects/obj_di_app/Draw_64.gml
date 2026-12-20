@@ -1,4 +1,5 @@
 /// The dashboard
+work_us = get_timer() - frame_start;
 draw_set_font(-1);
 draw_set_halign(fa_left);
 draw_set_valign(fa_top);
@@ -104,7 +105,7 @@ if (_m != undefined)
 }
 
 // ---- device ----
-_x = 10; _y = di_panel(10, 310, 620, 250, "Device");
+_x = 10; _y = di_panel(10, 310, 400, 250, "Device");
 var _d = device;
 if (_d != undefined)
 {
@@ -120,13 +121,32 @@ if (_d != undefined)
     di_row(_x, _y, "has battery", _d.has_battery); _y += 20;
 }
 
+// ---- power and performance ----
+_x = 420; _y = di_panel(420, 310, 300, 250, "Power and performance");
+var _p = power_info;
+if (_p != undefined)
+{
+    _x += 12;
+    if (_p.simulated) { draw_set_colour(DI_COL_SIM); draw_text(_x + 180, _y - 24, "SIMULATED"); }
+    di_row(_x, _y, "power saver", _p.power_saver_supported ? (_p.power_saver ? "on" : "off") : "not supported", _p.power_saver ? DI_COL_WARN : DI_COL_TEXT); _y += 20;
+    di_row(_x, _y, "game mode", di_game_mode_name(_p.game_mode)); _y += 20;
+    di_row(_x, _y, "game state hint", _p.game_state_supported ? "supported" : "not supported"); _y += 20;
+    di_row(_x, _y, "perf hints", _p.perf_hint_supported ? "supported" : "not supported"); _y += 20;
+    di_row(_x, _y, "perf session", _p.perf_session_active ? "open" : "closed", _p.perf_session_active ? DI_COL_OK : DI_COL_TEXT); _y += 20;
+    di_row(_x, _y, "report every", _p.perf_preferred_rate_us < 0 ? "unknown" : string_format(_p.perf_preferred_rate_us / 1000, 1, 1) + " ms"); _y += 20;
+    di_row(_x, _y, "work this frame", string_format(work_us / 1000, 1, 2) + " ms"); _y += 20;
+    var _hd = device_info_thermal_headroom(10);
+    di_row(_x, _y, "headroom in 10 s", _hd < 0 ? "unknown" : string_format(_hd, 1, 2)); _y += 20;
+    if (perf_result != "") { draw_set_colour(DI_COL_DIM); draw_text(_x, _y, perf_result); }
+}
+
 // ---- safe area ----
-_x = 640; _y = di_panel(640, 310, 260, 250, "Safe area");
+_x = 730; _y = di_panel(730, 310, 180, 250, "Safe area");
 var _s = safe;
 if (_s != undefined)
 {
     var _w = max(1, _s.width), _h = max(1, _s.height);
-    var _k = min(230 / _w, 120 / _h);
+    var _k = min(150 / _w, 120 / _h);
     var _ox = _x + 15, _oy = _y;
     draw_set_colour(DI_COL_DIM);
     draw_rectangle(_ox, _oy, _ox + _w * _k, _oy + _h * _k, true);
@@ -141,15 +161,15 @@ if (_s != undefined)
 }
 
 // ---- events ----
-_x = 910; _y = di_panel(910, 310, 360, 250, "Events (callbacks)");
+_x = 920; _y = di_panel(920, 310, 350, 250, "Events (callbacks)");
 for (var _i = 0; _i < array_length(events) && _i < 10; _i++)
 {
     var _e = events[_i];
     draw_set_colour(_e.colour);
     var _line = string_format((current_time - _e.t) / 1000, 1, 0) + "s  " + _e.text;
-    var _lh = string_height_ext(_line, 18, 340);
+    var _lh = string_height_ext(_line, 18, 326);
     if (_y + _lh > 556) break; // panel full
-    draw_text_ext(_x + 12, _y, _line, 18, 340);
+    draw_text_ext(_x + 12, _y, _line, 18, 326);
     _y += _lh + 3;
 }
 
@@ -170,5 +190,16 @@ if (di_button(_bx + (_bw + _g), _by, _bw, _bh, "Run self-test"))
     scroll = 0;
 }
 if (tests != undefined && di_button(_bx + (_bw + _g) * 2, _by, _bw, _bh, "Test results")) show_tests = true;
+if (di_button(_bx + (_bw + _g) * 3, _by, _bw, _bh, "Sim. power saver")) device_info_simulate_power(true, DeviceGameMode.Battery);
+if (di_button(_bx + (_bw + _g) * 4, _by, _bw, _bh, perf_on ? "Close perf session" : "Open perf session"))
+{
+    if (perf_on) { perf_result = "close: " + di_error_name(device_info_perf_session_close()); perf_on = false; }
+    else
+    {
+        var _r = device_info_perf_session_create(1000000 / game_get_speed(gamespeed_fps));
+        perf_result = "open: " + di_error_name(_r);
+        perf_on = (_r == DeviceInfoError.Ok);
+    }
+}
 draw_set_colour(DI_COL_DIM);
-draw_text(_bx + (_bw + _g) * 3, _by + 4, "Simulations fire the same callbacks as real events.\nReal values come back with Clear simulation.");
+draw_text_ext(_bx + (_bw + _g) * 5, _by, "Simulations fire the same callbacks as real events. Clear simulation brings real values back.", 15, 200);

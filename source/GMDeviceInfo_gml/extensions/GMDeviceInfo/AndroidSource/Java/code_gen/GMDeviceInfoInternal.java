@@ -79,6 +79,18 @@ public abstract class GMDeviceInfoInternal extends RunnerSocial implements GMDev
         return 0;
     }
 
+    public double __EXT_NATIVE__device_info_get_power(ByteBuffer __ret_buffer, double __ret_buffer_length)
+    {
+        DevicePowerInfo __result = device_info_get_power();
+
+        GMExtWire.order(__ret_buffer);
+        GMExtWire.IByteWriter __ret_buffer_writer = new GMExtWire.GMBufferWriter(__ret_buffer);
+        // return: __result, type: struct DevicePowerInfo
+        DevicePowerInfoCodec.write(__ret_buffer_writer, __result);
+
+        return 0;
+    }
+
     public double __EXT_NATIVE__device_info_battery_level()
     {
         double __result = device_info_battery_level();
@@ -112,6 +124,54 @@ public abstract class GMDeviceInfoInternal extends RunnerSocial implements GMDev
     public double __EXT_NATIVE__device_info_memory_available()
     {
         double __result = device_info_memory_available();
+        return (double)__result;
+    }
+
+    public double __EXT_NATIVE__device_info_power_saver()
+    {
+        boolean __result = device_info_power_saver();
+        return __result ? 1.0 : 0.0;
+    }
+
+    public double __EXT_NATIVE__device_info_game_mode()
+    {
+        int __result = device_info_game_mode();
+        return (double)__result;
+    }
+
+    public double __EXT_NATIVE__device_info_thermal_headroom(double forecast_seconds)
+    {
+        double __result = device_info_thermal_headroom((int)forecast_seconds);
+        return (double)__result;
+    }
+
+    public double __EXT_NATIVE__device_info_perf_session_create(double target_us)
+    {
+        int __result = device_info_perf_session_create((double)target_us);
+        return (double)__result;
+    }
+
+    public double __EXT_NATIVE__device_info_perf_report_work(double actual_us)
+    {
+        int __result = device_info_perf_report_work((double)actual_us);
+        return (double)__result;
+    }
+
+    public double __EXT_NATIVE__device_info_perf_update_target(double target_us)
+    {
+        int __result = device_info_perf_update_target((double)target_us);
+        return (double)__result;
+    }
+
+    public double __EXT_NATIVE__device_info_perf_session_close()
+    {
+        int __result = device_info_perf_session_close();
+        return (double)__result;
+    }
+
+    public double __EXT_NATIVE__device_info_set_game_state(double is_loading, double mode)
+    {
+        int __result = device_info_set_game_state(is_loading != 0, (int)mode);
         return (double)__result;
     }
 
@@ -166,6 +226,23 @@ public abstract class GMDeviceInfoInternal extends RunnerSocial implements GMDev
         return 0;
     }
 
+    public double __EXT_NATIVE__device_info_power_listen(ByteBuffer __arg_buffer, double __arg_buffer_length)
+    {
+        GMExtWire.order(__arg_buffer);
+
+        // field: callback, type: Function
+        GMFunction callback = GMExtWire.readGMFunction(__arg_buffer, __dispatch_queue);
+
+        int __result = device_info_power_listen(callback);
+        return (double)__result;
+    }
+
+    public double __EXT_NATIVE__device_info_power_unlisten()
+    {
+        device_info_power_unlisten();
+        return 0;
+    }
+
     public double __EXT_NATIVE__device_info_set_poll_interval(double seconds)
     {
         int __result = device_info_set_poll_interval((double)seconds);
@@ -187,6 +264,12 @@ public abstract class GMDeviceInfoInternal extends RunnerSocial implements GMDev
     public double __EXT_NATIVE__device_info_simulate_memory_warning(double pressure)
     {
         int __result = device_info_simulate_memory_warning((int)pressure);
+        return (double)__result;
+    }
+
+    public double __EXT_NATIVE__device_info_simulate_power(double power_saver, double game_mode)
+    {
+        int __result = device_info_simulate_power(power_saver != 0, (int)game_mode);
         return (double)__result;
     }
 

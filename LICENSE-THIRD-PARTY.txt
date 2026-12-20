@@ -1,0 +1,8 @@
+Other people's work in GMDeviceInfo.
+
+GMDeviceInfo contains no third-party libraries. It calls only the system's own programming interfaces: Windows
+(kernel32, user32, advapi32), macOS and iOS (Foundation, AppKit, UIKit, IOKit), Linux (the C library, /sys and /proc;
+libGL and libxcb are opened at run time if present), Android (the Android SDK), and the browser's own Web APIs on HTML5.
+
+The glue files marked "Auto-generated" (the code_gen folders, ExtensionCore and the GMDeviceInfo_API script) were made
+with YoYo Games' extgen tool from source/GMDeviceInfo_gml/extensions/GMDeviceInfo/source/spec.gmidl.

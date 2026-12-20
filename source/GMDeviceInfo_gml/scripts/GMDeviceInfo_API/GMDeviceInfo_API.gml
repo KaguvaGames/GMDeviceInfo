@@ -12,7 +12,9 @@ enum DeviceInfoError
 {
     Ok = 0,
     Unsupported = -1,
-    InvalidArgument = -2
+    InvalidArgument = -2,
+    NoSession = -3,
+    Failed = -4
 }
 
 enum DeviceBatteryState
@@ -60,6 +62,25 @@ enum DeviceFormFactor
     Desktop = 3,
     Laptop = 4,
     Tv = 5
+}
+
+enum DeviceGameMode
+{
+    Unknown = -1,
+    Unsupported = 0,
+    Standard = 1,
+    Performance = 2,
+    Battery = 3,
+    Custom = 4
+}
+
+enum DeviceGameStateMode
+{
+    Unknown = 0,
+    None = 1,
+    GameplayInterruptible = 2,
+    GameplayUninterruptible = 3,
+    Content = 4
 }
 
 // #####################################################################
@@ -199,6 +220,28 @@ function DeviceSafeArea() constructor
     self.bottom = undefined;
     self.width = undefined;
     self.height = undefined;
+
+}
+
+/**
+ * @returns {Struct.DevicePowerInfo}
+ */
+function DevicePowerInfo() constructor
+{
+    /**
+     * Internally generated hash for quick validation
+     * @ignore
+     */
+    static __uid = 1233098104;
+
+    self.power_saver_supported = undefined;
+    self.power_saver = undefined;
+    self.game_mode = undefined;
+    self.game_state_supported = undefined;
+    self.perf_hint_supported = undefined;
+    self.perf_session_active = undefined;
+    self.perf_preferred_rate_us = undefined;
+    self.simulated = undefined;
 
 }
 
@@ -796,6 +839,97 @@ function __DeviceSafeArea_decode(_buffer, _offset)
     return _inst;
 }
 
+/**
+ * @func __DevicePowerInfo_encode(_inst, _buffer, _offset, _where)
+ * @param {Struct.DevicePowerInfo} _inst
+ * @param {Id.Buffer} _buffer
+ * @param {Real} _offset
+ * @param {String} _where
+ * @ignore
+ */
+function __DevicePowerInfo_encode(_inst, _buffer, _offset, _where = _GMFUNCTION_)
+{
+    buffer_seek(_buffer, buffer_seek_start, _offset);
+    with (_inst)
+    {
+        // field: power_saver_supported, type: Bool
+        if (!is_bool(self.power_saver_supported)) show_error($"{_where} :: self.power_saver_supported expected bool", true);
+        buffer_write(_buffer, buffer_bool, self.power_saver_supported);
+
+        // field: power_saver, type: Bool
+        if (!is_bool(self.power_saver)) show_error($"{_where} :: self.power_saver expected bool", true);
+        buffer_write(_buffer, buffer_bool, self.power_saver);
+
+        // field: game_mode, type: Int32
+        if (!is_numeric(self.game_mode)) show_error($"{_where} :: self.game_mode expected number", true);
+        buffer_write(_buffer, buffer_s32, self.game_mode);
+
+        // field: game_state_supported, type: Bool
+        if (!is_bool(self.game_state_supported)) show_error($"{_where} :: self.game_state_supported expected bool", true);
+        buffer_write(_buffer, buffer_bool, self.game_state_supported);
+
+        // field: perf_hint_supported, type: Bool
+        if (!is_bool(self.perf_hint_supported)) show_error($"{_where} :: self.perf_hint_supported expected bool", true);
+        buffer_write(_buffer, buffer_bool, self.perf_hint_supported);
+
+        // field: perf_session_active, type: Bool
+        if (!is_bool(self.perf_session_active)) show_error($"{_where} :: self.perf_session_active expected bool", true);
+        buffer_write(_buffer, buffer_bool, self.perf_session_active);
+
+        // field: perf_preferred_rate_us, type: Float64
+        if (!is_numeric(self.perf_preferred_rate_us)) show_error($"{_where} :: self.perf_preferred_rate_us expected number", true);
+        buffer_write(_buffer, buffer_f64, self.perf_preferred_rate_us);
+
+        // field: simulated, type: Bool
+        if (!is_bool(self.simulated)) show_error($"{_where} :: self.simulated expected bool", true);
+        buffer_write(_buffer, buffer_bool, self.simulated);
+
+    }
+}
+
+/**
+ * @func __DevicePowerInfo_decode(_buffer, _offset)
+ * @param {Id.Buffer} _buffer
+ * @param {Real} _offset
+ * @returns {Struct.DevicePowerInfo}
+ * @ignore
+ */
+function __DevicePowerInfo_decode(_buffer, _offset)
+{
+    buffer_seek(_buffer, buffer_seek_start, _offset);
+
+    var _inst = new DevicePowerInfo();
+    with (_inst)
+    {
+        // field: power_saver_supported, type: Bool
+        self.power_saver_supported = bool(buffer_read(_buffer, buffer_bool));
+
+        // field: power_saver, type: Bool
+        self.power_saver = bool(buffer_read(_buffer, buffer_bool));
+
+        // field: game_mode, type: Int32
+        self.game_mode = buffer_read(_buffer, buffer_s32);
+
+        // field: game_state_supported, type: Bool
+        self.game_state_supported = bool(buffer_read(_buffer, buffer_bool));
+
+        // field: perf_hint_supported, type: Bool
+        self.perf_hint_supported = bool(buffer_read(_buffer, buffer_bool));
+
+        // field: perf_session_active, type: Bool
+        self.perf_session_active = bool(buffer_read(_buffer, buffer_bool));
+
+        // field: perf_preferred_rate_us, type: Float64
+        self.perf_preferred_rate_us = buffer_read(_buffer, buffer_f64);
+
+        // field: simulated, type: Bool
+        self.simulated = bool(buffer_read(_buffer, buffer_bool));
+
+    }
+
+    return _inst;
+}
+
 // #####################################################################
 // # Functions
 // #####################################################################
@@ -885,6 +1019,23 @@ function device_info_get_safe_area()
     return __result__;
 }
 
+/**
+ * @returns {Struct.DevicePowerInfo}
+ */
+function device_info_get_power()
+{
+    var __available__ = __GMDeviceInfo_is_available();
+    if (!__available__) return;
+
+    var __ret_buffer__ = __ext_core_get_ret_buffer();
+
+    var __return_value__ = __device_info_get_power(buffer_get_address(__ret_buffer__), buffer_get_size(__ret_buffer__));
+
+    var __result__ = undefined;
+    __result__ = __DevicePowerInfo_decode(__ret_buffer__, buffer_tell(__ret_buffer__));
+    return __result__;
+}
+
 // Skipping function device_info_battery_level (no wrapper is required)
 
 
@@ -901,6 +1052,30 @@ function device_info_get_safe_area()
 
 
 // Skipping function device_info_memory_available (no wrapper is required)
+
+
+// Skipping function device_info_power_saver (no wrapper is required)
+
+
+// Skipping function device_info_game_mode (no wrapper is required)
+
+
+// Skipping function device_info_thermal_headroom (no wrapper is required)
+
+
+// Skipping function device_info_perf_session_create (no wrapper is required)
+
+
+// Skipping function device_info_perf_report_work (no wrapper is required)
+
+
+// Skipping function device_info_perf_update_target (no wrapper is required)
+
+
+// Skipping function device_info_perf_session_close (no wrapper is required)
+
+
+// Skipping function device_info_set_game_state (no wrapper is required)
 
 
 /**
@@ -981,6 +1156,32 @@ function device_info_memory_listen(_callback)
 // Skipping function device_info_memory_unlisten (no wrapper is required)
 
 
+/**
+ * @param {Function} _callback
+ * @returns {Real}
+ */
+function device_info_power_listen(_callback)
+{
+    var __available__ = __GMDeviceInfo_is_available();
+    if (!__available__) return;
+
+    var __dispatcher__ = __GMDeviceInfo_get_dispatcher();
+
+    var __args_buffer__ = __ext_core_get_args_buffer();
+
+    // param: _callback, type: Function
+    if (!is_callable(_callback)) show_error($"{_GMFUNCTION_} :: _callback expected callable type", true);
+    var _callback_handle = __ext_core_function_register(_callback, __dispatcher__);
+    buffer_write(__args_buffer__, buffer_u64, _callback_handle);
+
+    var __return_value__ = __device_info_power_listen(buffer_get_address(__args_buffer__), buffer_tell(__args_buffer__));
+
+    return __return_value__;
+}
+
+// Skipping function device_info_power_unlisten (no wrapper is required)
+
+
 // Skipping function device_info_set_poll_interval (no wrapper is required)
 
 
@@ -991,6 +1192,9 @@ function device_info_memory_listen(_callback)
 
 
 // Skipping function device_info_simulate_memory_warning (no wrapper is required)
+
+
+// Skipping function device_info_simulate_power (no wrapper is required)
 
 
 // Skipping function device_info_simulate_clear (no wrapper is required)
@@ -1011,7 +1215,8 @@ function __GMDeviceInfo_get_decoders()
         __DeviceMemoryInfo_decode,
         __DeviceMemoryEvent_decode,
         __DeviceInfo_decode,
-        __DeviceSafeArea_decode
+        __DeviceSafeArea_decode,
+        __DevicePowerInfo_decode
     ];
     return __decoders__;
 }
@@ -1031,4 +1236,4 @@ function __GMDeviceInfo_is_available()
 // # Exports
 // #####################################################################
 
-#export DeviceInfoError, DeviceBatteryState, DevicePowerSource, DeviceThermalState, DeviceMemoryPressure, DeviceFormFactor, DeviceBatteryInfo, DeviceThermalInfo, DeviceMemoryInfo, DeviceMemoryEvent, DeviceInfo, DeviceSafeArea, device_info_get_battery, device_info_get_thermal, device_info_get_memory, device_info_get_device, device_info_get_safe_area, device_info_battery_listen, device_info_thermal_listen, device_info_memory_listen
+#export DeviceInfoError, DeviceBatteryState, DevicePowerSource, DeviceThermalState, DeviceMemoryPressure, DeviceFormFactor, DeviceGameMode, DeviceGameStateMode, DeviceBatteryInfo, DeviceThermalInfo, DeviceMemoryInfo, DeviceMemoryEvent, DeviceInfo, DeviceSafeArea, DevicePowerInfo, device_info_get_battery, device_info_get_thermal, device_info_get_memory, device_info_get_device, device_info_get_safe_area, device_info_get_power, device_info_battery_listen, device_info_thermal_listen, device_info_memory_listen, device_info_power_listen

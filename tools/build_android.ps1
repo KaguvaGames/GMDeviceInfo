@@ -1,8 +1,8 @@
-param([string]$Out = "D:\gmdi_build\android")
+param([string]$Out = "$env:TEMP\GMDeviceInfo\android", [string]$Config = "Default")
 # Builds the GMDeviceInfo demo APK on this laptop, from a COPY of the project (never the repo folder).
 #   powershell -ExecutionPolicy Bypass -File tools\build_android.ps1
 # Output: <Out>\gmdeviceinfo-demo-debugkey-<yyyyMMdd-HHmm>-<commit>.apk, a release build signed with Android's
-# debug key (install it with: adb install -r <apk>).
+# debug key (install it with: adb install -r <apk>). -Config Autotest: the APK runs the self-test when it opens.
 # Toolchain (same as PO_1's tools/build_android.ps1): D:\Android\jdk17, D:\Android\sdk, and D:\Android\gm_user, a
 # copy of GameMaker's user folder (licence + local_settings.json with the jdk / sdk / ndk paths), so the IDE's own
 # settings stay untouched. Runtime 2024.14.4.268.
@@ -22,15 +22,15 @@ if (-not $commit) { $commit = "nocommit" } else { $commit = $commit.Trim() }
 if (git -C $repo status --porcelain 2>$null) { $commit += "-dirty" }
 $src = "$Out\src_$stamp"
 New-Item -ItemType Directory -Force $src | Out-Null
-robocopy $project $src /E /NFL /NDL /NJH /NJS /NP | Out-Null
+robocopy $project $src /E /NFL /NDL /NJH /NJS /NP /XD out | Out-Null
 $pkg = "com.kaguva.gmdeviceinfo"
 
 $log = "$Out\igor_$stamp.log"
 Start-Process -WindowStyle Hidden "$env:ANDROID_HOME\platform-tools\adb.exe" "start-server"; Start-Sleep 3
 Push-Location $src   # Igor writes output\<Project> under the folder it starts from: keep it in the copy
-& $igor -j=8 "--project=$src\GMDeviceInfo.yyp" "--user=D:\Android\gm_user" "--runtimePath=$rt" "--cache=$src\_cache" "--temp=$src\_temp" "--config=Default" "--tf=$src\GMDeviceInfo.apk" -- Android Package *> $log
+& $igor -j=4 "--project=$src\GMDeviceInfo.yyp" "--user=D:\Android\gm_user" "--runtimePath=$rt" "--cache=$src\_cache" "--temp=$src\_temp" "--config=$Config" "--tf=$src\GMDeviceInfo.apk" -- Android Package *> $log
 Pop-Location
-$proj = "$src\_cache\android\Default"
+$proj = "$src\_cache\android\$Config"
 $gradle = "$proj\$pkg\build.gradle"
 if (-not (Test-Path $gradle)) { throw "Igor made no Gradle project: see $log" }
 $g = [IO.File]::ReadAllText($gradle)
@@ -42,7 +42,8 @@ Remove-Item "$proj\$pkg\build\outputs\apk\release\*.apk" -ErrorAction SilentlyCo
 & cmd /c "`"$proj\gradle\gradlew.bat`" -p `"$proj`" assembleRelease" *>> $log
 $apk = Get-ChildItem "$proj\$pkg\build\outputs\apk\release\*.apk" -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
 if (-not $apk) { throw "No APK: see $log" }
-$final = "$Out\gmdeviceinfo-demo-debugkey-$stamp-$commit.apk"
+$tag = if ($Config -eq "Default") { "demo" } else { $Config.ToLower() }
+$final = "$Out\gmdeviceinfo-$tag-debugkey-$stamp-$commit.apk"
 Copy-Item $apk $final
 "APK: $final ($([math]::Round((Get-Item $final).Length/1MB, 1)) MB)"
 "Log: $log"

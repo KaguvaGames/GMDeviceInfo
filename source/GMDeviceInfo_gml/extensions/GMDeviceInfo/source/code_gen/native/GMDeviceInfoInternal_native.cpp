@@ -65,6 +65,16 @@ GMEXPORT double __EXT_NATIVE__device_info_get_safe_area(char* __ret_buffer, doub
     return 0;
 }
 
+GMEXPORT double __EXT_NATIVE__device_info_get_power(char* __ret_buffer, double __ret_buffer_length)
+{
+    auto&& __result = device_info_get_power();
+    gm::byteio::BufferWriter __bw{__ret_buffer, static_cast<size_t>(__ret_buffer_length)};
+
+    // return: __result, type: struct DevicePowerInfo
+    gm::wire::codec::writeValue(__bw, __result);
+    return 0;
+}
+
 GMEXPORT double __EXT_NATIVE__device_info_battery_level()
 {
     auto&& __result = device_info_battery_level();
@@ -98,6 +108,54 @@ GMEXPORT double __EXT_NATIVE__device_info_memory_pressure()
 GMEXPORT double __EXT_NATIVE__device_info_memory_available()
 {
     auto&& __result = device_info_memory_available();
+    return static_cast<double>(__result);
+}
+
+GMEXPORT double __EXT_NATIVE__device_info_power_saver()
+{
+    auto&& __result = device_info_power_saver();
+    return static_cast<double>(__result);
+}
+
+GMEXPORT double __EXT_NATIVE__device_info_game_mode()
+{
+    auto&& __result = device_info_game_mode();
+    return static_cast<double>(__result);
+}
+
+GMEXPORT double __EXT_NATIVE__device_info_thermal_headroom(double forecast_seconds)
+{
+    auto&& __result = device_info_thermal_headroom(static_cast<std::int32_t>(forecast_seconds));
+    return static_cast<double>(__result);
+}
+
+GMEXPORT double __EXT_NATIVE__device_info_perf_session_create(double target_us)
+{
+    auto&& __result = device_info_perf_session_create(static_cast<double>(target_us));
+    return static_cast<double>(__result);
+}
+
+GMEXPORT double __EXT_NATIVE__device_info_perf_report_work(double actual_us)
+{
+    auto&& __result = device_info_perf_report_work(static_cast<double>(actual_us));
+    return static_cast<double>(__result);
+}
+
+GMEXPORT double __EXT_NATIVE__device_info_perf_update_target(double target_us)
+{
+    auto&& __result = device_info_perf_update_target(static_cast<double>(target_us));
+    return static_cast<double>(__result);
+}
+
+GMEXPORT double __EXT_NATIVE__device_info_perf_session_close()
+{
+    auto&& __result = device_info_perf_session_close();
+    return static_cast<double>(__result);
+}
+
+GMEXPORT double __EXT_NATIVE__device_info_set_game_state(double is_loading, double mode)
+{
+    auto&& __result = device_info_set_game_state(static_cast<bool>(is_loading), static_cast<std::int32_t>(mode));
     return static_cast<double>(__result);
 }
 
@@ -152,6 +210,23 @@ GMEXPORT double __EXT_NATIVE__device_info_memory_unlisten()
     return 0;
 }
 
+GMEXPORT double __EXT_NATIVE__device_info_power_listen(char* __arg_buffer, double __arg_buffer_length)
+{
+    gm::byteio::BufferReader __br{__arg_buffer, static_cast<size_t>(__arg_buffer_length)};
+
+    // field: callback, type: Function
+    gm::wire::GMFunction callback = gm::wire::codec::readFunction(__br, &__dispatch_queue);
+
+    auto&& __result = device_info_power_listen(callback);
+    return static_cast<double>(__result);
+}
+
+GMEXPORT double __EXT_NATIVE__device_info_power_unlisten()
+{
+    device_info_power_unlisten();
+    return 0;
+}
+
 GMEXPORT double __EXT_NATIVE__device_info_set_poll_interval(double seconds)
 {
     auto&& __result = device_info_set_poll_interval(static_cast<double>(seconds));
@@ -173,6 +248,12 @@ GMEXPORT double __EXT_NATIVE__device_info_simulate_thermal(double state)
 GMEXPORT double __EXT_NATIVE__device_info_simulate_memory_warning(double pressure)
 {
     auto&& __result = device_info_simulate_memory_warning(static_cast<std::int32_t>(pressure));
+    return static_cast<double>(__result);
+}
+
+GMEXPORT double __EXT_NATIVE__device_info_simulate_power(double power_saver, double game_mode)
+{
+    auto&& __result = device_info_simulate_power(static_cast<bool>(power_saver), static_cast<std::int32_t>(game_mode));
     return static_cast<double>(__result);
 }
 

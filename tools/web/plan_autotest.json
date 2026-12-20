@@ -1,0 +1,9 @@
+{
+  "timeout": 150000,
+  "pre": [],
+  "steps": [
+    {"until": "RESULT:", "timeout": 120000},
+    {"wait": 1500},
+    {"shot": "dashboard"}
+  ]
+}

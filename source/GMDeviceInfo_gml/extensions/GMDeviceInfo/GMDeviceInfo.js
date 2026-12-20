@@ -11,9 +11,9 @@
 (function () {
     "use strict";
 
-    var VERSION = "1.0.0";
+    var VERSION = "1.1.0";
     // codec ids: the order of the structs in spec.gmidl (= __GMDeviceInfo_get_decoders)
-    var CODEC_BATTERY = 0, CODEC_THERMAL = 1, CODEC_MEMORY_EVENT = 3;
+    var CODEC_BATTERY = 0, CODEC_THERMAL = 1, CODEC_MEMORY_EVENT = 3, CODEC_POWER = 6;
     var GM_ARRAY = 254, GM_TYPED_STRUCT = 249;
 
     var S = {
@@ -23,9 +23,9 @@
         pressureObserver: null,
         pressureAsked: false,
         hints: null,           // high-entropy User-Agent Client Hints
-        cb: { battery: null, thermal: null, memory: null },  // 8-byte handles (Uint8Array)
-        last: { battery: null, thermal: null },
-        sim: { battery: null, thermal: -1, memory: -1 },
+        cb: { battery: null, thermal: null, memory: null, power: null },  // 8-byte handles (Uint8Array)
+        last: { battery: null, thermal: null, power: null },
+        sim: { battery: null, thermal: -1, memory: -1, power: null },
         queue: [],             // Uint8Array packets
         device: null
     };
@@ -81,6 +81,10 @@
     }
     function writeSafeArea(w, s) {
         w.bool(s.supported).f64(s.left).f64(s.top).f64(s.right).f64(s.bottom).f64(s.width).f64(s.height);
+    }
+    function writePower(w, p) {
+        w.bool(p.power_saver_supported).bool(p.power_saver).s32(p.game_mode).bool(p.game_state_supported)
+            .bool(p.perf_hint_supported).bool(p.perf_session_active).f64(p.perf_preferred_rate_us).bool(p.simulated);
     }
 
     // ---------------------------------------------------------------------------------------------------------------
@@ -286,14 +290,39 @@
     function deliverBattery(force) {
         if (!S.cb.battery) return;
         var b = batteryNow();
-        if (!force && S.last.battery && !batteryDiffers(b, S.last.battery)) return;
+        if (!force && (!S.last.battery || !batteryDiffers(b, S.last.battery))) return;
         S.last.battery = b;
         call(S.cb.battery, CODEC_BATTERY, writeBattery, b);
+    }
+    // Browsers tell a page nothing about power saving, game modes or performance hints: only simulated values,
+    // or a simulated battery's low power mode
+    function powerNow() {
+        var p = { power_saver_supported: false, power_saver: false, game_mode: -1, game_state_supported: false,
+                  perf_hint_supported: false, perf_session_active: false, perf_preferred_rate_us: -1, simulated: false };
+        if (S.sim.battery) { p.power_saver_supported = true; p.power_saver = !!S.sim.battery.low_power_mode; }
+        if (S.sim.power) {
+            p.power_saver_supported = true;
+            p.power_saver = S.sim.power.power_saver;
+            p.game_mode = S.sim.power.game_mode;
+            p.simulated = true;
+        }
+        return p;
+    }
+    function powerDiffers(a, b) {
+        return a.power_saver_supported !== b.power_saver_supported || a.power_saver !== b.power_saver ||
+            a.game_mode !== b.game_mode || a.simulated !== b.simulated;
+    }
+    function deliverPower(force) {
+        if (!S.cb.power) return;
+        var p = powerNow();
+        if (!force && (!S.last.power || !powerDiffers(p, S.last.power))) return;
+        S.last.power = p;
+        call(S.cb.power, CODEC_POWER, writePower, p);
     }
     function deliverThermal(force) {
         if (!S.cb.thermal) return;
         var t = thermalNow();
-        if (!force && S.last.thermal && !thermalDiffers(t, S.last.thermal)) return;
+        if (!force && (!S.last.thermal || !thermalDiffers(t, S.last.thermal))) return;
         S.last.thermal = t;
         call(S.cb.thermal, CODEC_THERMAL, writeThermal, t);
     }
@@ -314,6 +343,7 @@
     X.__EXT_NATIVE__device_info_get_memory = function (ab, len) { return ret(ab, writeMemory, memoryNow()); };
     X.__EXT_NATIVE__device_info_get_device = function (ab, len) { return ret(ab, writeDevice, deviceNow()); };
     X.__EXT_NATIVE__device_info_get_safe_area = function (ab, len) { return ret(ab, writeSafeArea, safeAreaNow()); };
+    X.__EXT_NATIVE__device_info_get_power = function (ab, len) { return ret(ab, writePower, powerNow()); };
 
     X.__EXT_NATIVE__device_info_battery_level = function () { startBattery(); return batteryNow().level; };
     X.__EXT_NATIVE__device_info_battery_state = function () { startBattery(); return batteryNow().state; };
@@ -321,6 +351,19 @@
     X.__EXT_NATIVE__device_info_thermal_state = function () { startPressure(); return thermalNow().state; };
     X.__EXT_NATIVE__device_info_memory_pressure = function () { return memoryNow().pressure; };
     X.__EXT_NATIVE__device_info_memory_available = function () { return memoryNow().available; };
+    X.__EXT_NATIVE__device_info_power_saver = function () { return powerNow().power_saver ? 1 : 0; };
+    X.__EXT_NATIVE__device_info_game_mode = function () { return powerNow().game_mode; };
+    X.__EXT_NATIVE__device_info_thermal_headroom = function (forecast) { return -1; };
+
+    // Performance hints and game state: Android only. Same argument checks, then Unsupported (-1)
+    function validTimeUs(us) { return us >= 100 && us <= 1000000; }
+    X.__EXT_NATIVE__device_info_perf_session_create = function (us) { return validTimeUs(us) ? -1 : -2; };
+    X.__EXT_NATIVE__device_info_perf_report_work = function (us) { return (us > 0 && us <= 60000000) ? -1 : -2; };
+    X.__EXT_NATIVE__device_info_perf_update_target = function (us) { return validTimeUs(us) ? -1 : -2; };
+    X.__EXT_NATIVE__device_info_perf_session_close = function () { return -3; };
+    X.__EXT_NATIVE__device_info_set_game_state = function (loading, mode) {
+        return (mode >= 0 && mode <= 4 && (mode | 0) === mode) ? -1 : -2;
+    };
 
     X.__EXT_NATIVE__device_info_battery_listen = function (ab, len) {
         var h = readHandle(ab, len);
@@ -355,6 +398,17 @@
     };
     X.__EXT_NATIVE__device_info_memory_unlisten = function () { release(S.cb.memory); S.cb.memory = null; return 0; };
 
+    X.__EXT_NATIVE__device_info_power_listen = function (ab, len) {
+        var h = readHandle(ab, len);
+        if (!h) return -2;
+        release(S.cb.power);
+        S.cb.power = h;
+        S.last.power = null;
+        deliverPower(true);
+        return -1; // browsers report no power saver or game mode changes: only simulated ones arrive
+    };
+    X.__EXT_NATIVE__device_info_power_unlisten = function () { release(S.cb.power); S.cb.power = null; S.last.power = null; return 0; };
+
     X.__EXT_NATIVE__device_info_set_poll_interval = function (s) { return (s >= 0.25 && s <= 60) ? 0 : -2; };
 
     X.__EXT_NATIVE__device_info_simulate_battery = function (level, state, lpm) {
@@ -364,6 +418,13 @@
                           low_power_mode: !!lpm, low_power_mode_supported: true, seconds_to_empty: -1, seconds_to_full: -1,
                           temperature: 0, has_temperature: false, simulated: true };
         deliverBattery(true);
+        deliverPower(false); // the power saver follows the simulated battery's low power mode
+        return 0;
+    };
+    X.__EXT_NATIVE__device_info_simulate_power = function (saver, mode) {
+        if (!(mode >= -1 && mode <= 4) || (mode | 0) !== mode) return -2;
+        S.sim.power = { power_saver: !!saver, game_mode: mode };
+        deliverPower(true);
         return 0;
     };
     X.__EXT_NATIVE__device_info_simulate_thermal = function (state) {
@@ -383,22 +444,24 @@
         return 0;
     };
     X.__EXT_NATIVE__device_info_simulate_clear = function () {
-        var b = !!S.sim.battery, t = S.sim.thermal >= 0;
+        var b = !!S.sim.battery, t = S.sim.thermal >= 0, p = b || !!S.sim.power;
         S.sim.battery = null;
         S.sim.thermal = -1;
         S.sim.memory = -1;
+        S.sim.power = null;
         if (b) deliverBattery(false);
         if (t) deliverThermal(false);
+        if (p) deliverPower(false);
         return 0;
     };
 
     X.__EXT_NATIVE__device_info_get_version = function () { return "GMDeviceInfo " + VERSION + " (html5)"; };
 
     X.__EXT_NATIVE__device_info_shutdown = function () {
-        release(S.cb.battery); release(S.cb.thermal); release(S.cb.memory);
-        S.cb.battery = S.cb.thermal = S.cb.memory = null;
-        S.last.battery = S.last.thermal = null;
-        S.sim.battery = null; S.sim.thermal = -1; S.sim.memory = -1;
+        release(S.cb.battery); release(S.cb.thermal); release(S.cb.memory); release(S.cb.power);
+        S.cb.battery = S.cb.thermal = S.cb.memory = S.cb.power = null;
+        S.last.battery = S.last.thermal = S.last.power = null;
+        S.sim.battery = null; S.sim.thermal = -1; S.sim.memory = -1; S.sim.power = null;
         return 0;
     };
 

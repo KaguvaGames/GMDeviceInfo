@@ -6,6 +6,10 @@ if (!available)
     exit;
 }
 
+// The performance session wants the time each frame's work took (here: from this Step to the start of Draw GUI)
+if (perf_on && work_us > 0) device_info_perf_report_work(work_us);
+frame_start = get_timer();
+
 // Snapshots are cheap, but there is no need to read them every frame for a dashboard
 if (--refresh <= 0)
 {
@@ -14,6 +18,7 @@ if (--refresh <= 0)
     thermal = device_info_get_thermal();
     memory = device_info_get_memory();
     safe = device_info_get_safe_area();
+    power_info = device_info_get_power();
 }
 
 if (tests != undefined && !tests.done)

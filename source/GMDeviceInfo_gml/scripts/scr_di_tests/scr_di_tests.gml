@@ -24,6 +24,9 @@ function di_expect()
         thermal: !_web && (os_type == os_macosx || os_type == os_ios),
         no_thermal: !_web && (os_type == os_windows),
         desktop: !_web && (os_type == os_windows || os_type == os_macosx || os_type == os_linux),
+        android: !_web && os_type == os_android,
+        // platforms whose power saver changes are always reported (Linux only with a platform profile)
+        power_events: !_web && (os_type == os_windows || os_type == os_macosx || os_type == os_ios || os_type == os_android),
     };
 }
 
@@ -42,7 +45,7 @@ function DiTests() constructor
     log = undefined; // function(line) or undefined
 
     // events the test listeners received
-    global.di_tev = { battery: [], thermal: [], memory: [], battery2: [] };
+    global.di_tev = { battery: [], thermal: [], memory: [], battery2: [], power: [] };
 
     static check = function(_name, _cond, _detail = "")
     {
@@ -63,6 +66,7 @@ function DiTests() constructor
     static on_battery2 = function(_b) { array_push(global.di_tev.battery2, _b); };
     static on_thermal = function(_t) { array_push(global.di_tev.thermal, _t); };
     static on_memory = function(_m) { array_push(global.di_tev.memory, _m); };
+    static on_power = function(_p) { array_push(global.di_tev.power, _p); };
 
     // Each step: start() once, then ready() every frame until it is true (or the step times out), then verify(timed_out)
     steps = [
@@ -73,7 +77,7 @@ function DiTests() constructor
             verify: function(_to)
             {
                 var _v = device_info_get_version();
-                check("version", is_string(_v) && string_pos("GMDeviceInfo 1.0.0", _v) == 1, _v);
+                check("version", is_string(_v) && string_pos("GMDeviceInfo 1.1.0", _v) == 1, _v);
                 note(_v);
 
                 var _d = device_info_get_device();
@@ -154,6 +158,51 @@ function DiTests() constructor
                 check("set_poll_interval(0.5) Ok", device_info_set_poll_interval(0.5) == DeviceInfoError.Ok);
                 check("bad arguments changed nothing", !device_info_get_battery().simulated && !device_info_get_thermal().simulated);
 
+                // power saving and performance (1.1.0)
+                var _pw = device_info_get_power();
+                check("power is a DevicePowerInfo", is_instanceof(_pw, DevicePowerInfo), typeof(_pw));
+                note($"power: saver={_pw.power_saver}/{_pw.power_saver_supported} game_mode={di_game_mode_name(_pw.game_mode)} game_state={_pw.game_state_supported} hint={_pw.perf_hint_supported} rate={_pw.perf_preferred_rate_us} us headroom10={device_info_thermal_headroom(10)}");
+                check("power.power_saver == battery.low_power_mode", _pw.power_saver == _b.low_power_mode, $"{_pw.power_saver} {_b.low_power_mode}");
+                check("power.power_saver_supported == battery's", _pw.power_saver_supported == _b.low_power_mode_supported);
+                check("power_saver() == struct", device_info_power_saver() == _pw.power_saver);
+                check("game_mode() == struct", device_info_game_mode() == _pw.game_mode, device_info_game_mode());
+                check("power not simulated", !_pw.simulated);
+                check("no performance session yet", !_pw.perf_session_active);
+                check("perf rate -1 without hints", _pw.perf_hint_supported || _pw.perf_preferred_rate_us == -1, _pw.perf_preferred_rate_us);
+                check("perf rate > 0 with hints", !_pw.perf_hint_supported || _pw.perf_preferred_rate_us > 0, _pw.perf_preferred_rate_us);
+                if (expect.android)
+                {
+                    check("Android game_mode in range", _pw.game_mode >= DeviceGameMode.Unknown && _pw.game_mode <= DeviceGameMode.Custom, _pw.game_mode);
+                    check("Android power saver supported", _pw.power_saver_supported);
+                }
+                else
+                {
+                    check("game_mode Unknown off Android", _pw.game_mode == DeviceGameMode.Unknown, _pw.game_mode);
+                    check("no game state off Android", !_pw.game_state_supported);
+                    check("no performance hints off Android", !_pw.perf_hint_supported);
+                    check("headroom -1 off Android", device_info_thermal_headroom(10) == -1, device_info_thermal_headroom(10));
+                    check("perf_session_create Unsupported off Android", device_info_perf_session_create(16666) == DeviceInfoError.Unsupported);
+                    check("perf_report_work Unsupported off Android", device_info_perf_report_work(8000) == DeviceInfoError.Unsupported);
+                    check("perf_update_target Unsupported off Android", device_info_perf_update_target(16666) == DeviceInfoError.Unsupported);
+                    check("set_game_state Unsupported off Android", device_info_set_game_state(false, DeviceGameStateMode.GameplayInterruptible) == DeviceInfoError.Unsupported);
+                }
+                if (expect.desktop && os_type != os_linux || os_type == os_ios) check("power saver supported here", _pw.power_saver_supported);
+                var _h = device_info_thermal_headroom(10);
+                check("headroom(10) is -1 or >= 0", _h == -1 || _h >= 0, _h);
+                check("headroom(-1) is -1", device_info_thermal_headroom(-1) == -1);
+                check("headroom(61) is -1", device_info_thermal_headroom(61) == -1);
+                check("perf_session_create(50) InvalidArgument", device_info_perf_session_create(50) == DeviceInfoError.InvalidArgument);
+                check("perf_session_create(2000000) InvalidArgument", device_info_perf_session_create(2000000) == DeviceInfoError.InvalidArgument);
+                check("perf_update_target(0) InvalidArgument", device_info_perf_update_target(0) == DeviceInfoError.InvalidArgument || (expect.android && device_info_perf_update_target(0) == DeviceInfoError.Unsupported));
+                check("perf_report_work(0) InvalidArgument", device_info_perf_report_work(0) == DeviceInfoError.InvalidArgument || (expect.android && device_info_perf_report_work(0) == DeviceInfoError.Unsupported));
+                check("perf_report_work(-5) InvalidArgument", device_info_perf_report_work(-5) == DeviceInfoError.InvalidArgument || (expect.android && device_info_perf_report_work(-5) == DeviceInfoError.Unsupported));
+                check("perf_session_close() NoSession", device_info_perf_session_close() == DeviceInfoError.NoSession);
+                check("set_game_state(mode 7) InvalidArgument", device_info_set_game_state(true, 7) == DeviceInfoError.InvalidArgument);
+                check("set_game_state(mode -1) InvalidArgument", device_info_set_game_state(true, -1) == DeviceInfoError.InvalidArgument);
+                check("simulate_power(game mode 5) InvalidArgument", device_info_simulate_power(true, 5) == DeviceInfoError.InvalidArgument);
+                check("simulate_power(game mode -2) InvalidArgument", device_info_simulate_power(true, -2) == DeviceInfoError.InvalidArgument);
+                check("bad power arguments changed nothing", !device_info_get_power().simulated);
+
                 var _n = 1000;
                 var _t0 = get_timer();
                 repeat (_n) device_info_get_battery();
@@ -207,6 +256,8 @@ function DiTests() constructor
                 check("battery_level() returns the simulation", abs(device_info_battery_level() - 0.15) < 0.0001, device_info_battery_level());
                 check("battery_state() returns the simulation", device_info_battery_state() == DeviceBatteryState.Discharging);
                 check("low_power_mode() returns the simulation", device_info_low_power_mode());
+                check("power saver follows the simulated battery", device_info_power_saver() && device_info_get_power().power_saver);
+                check("a simulated battery is not a simulated power state", !device_info_get_power().simulated);
             }
         },
         {
@@ -280,22 +331,111 @@ function DiTests() constructor
             }
         },
         {
+            name: "power listen",
+            start: function()
+            {
+                global.di_tev.power = [];
+                var _r = device_info_power_listen(on_power);
+                check("power_listen result", _r == DeviceInfoError.Ok || _r == DeviceInfoError.Unsupported, di_error_name(_r));
+                if (expect.power_events) check("power_listen Ok here", _r == DeviceInfoError.Ok, di_error_name(_r));
+                if (expect.web) check("power_listen Unsupported in browsers", _r == DeviceInfoError.Unsupported, di_error_name(_r));
+            },
+            ready: function() { return array_length(global.di_tev.power) >= 1; },
+            verify: function(_to)
+            {
+                check("power listener called right away", !_to);
+                var _e = last(global.di_tev.power);
+                if (_e != undefined)
+                {
+                    check("power event is a DevicePowerInfo", is_instanceof(_e, DevicePowerInfo), typeof(_e));
+                    check("power event = current state", _e.power_saver == device_info_power_saver() && _e.game_mode == device_info_game_mode() && !_e.simulated,
+                          $"saver={_e.power_saver} mode={_e.game_mode} sim={_e.simulated}");
+                }
+            }
+        },
+        {
+            name: "simulate power",
+            start: function()
+            {
+                global.di_tev.power = [];
+                check("simulate_power Ok", device_info_simulate_power(true, DeviceGameMode.Battery) == DeviceInfoError.Ok);
+            },
+            ready: function() { return array_length(global.di_tev.power) >= 1; },
+            verify: function(_to)
+            {
+                var _e = last(global.di_tev.power);
+                check("simulated power event", !_to && _e != undefined && _e.simulated && _e.power_saver && _e.power_saver_supported && _e.game_mode == DeviceGameMode.Battery,
+                      _e == undefined ? "no event" : $"sim={_e.simulated} saver={_e.power_saver} mode={_e.game_mode}");
+                check("get_power returns the simulation", device_info_get_power().simulated && device_info_get_power().game_mode == DeviceGameMode.Battery);
+                check("power_saver() returns the simulation", device_info_power_saver());
+                check("game_mode() returns the simulation", device_info_game_mode() == DeviceGameMode.Battery, device_info_game_mode());
+                check("simulate_power leaves the battery's low power mode", device_info_get_battery().low_power_mode == false);
+            }
+        },
+        {
             name: "clear",
             start: function()
             {
                 global.di_tev.battery = [];
                 global.di_tev.thermal = [];
+                global.di_tev.power = [];
                 device_info_simulate_clear();
             },
-            ready: function() { return array_length(global.di_tev.battery) >= 1 && array_length(global.di_tev.thermal) >= 1; },
+            ready: function() { return array_length(global.di_tev.battery) >= 1 && array_length(global.di_tev.thermal) >= 1 && array_length(global.di_tev.power) >= 1; },
             verify: function(_to)
             {
+                var _pe = last(global.di_tev.power);
+                check("clear: power listener hears the real state", _pe != undefined && !_pe.simulated, _pe == undefined ? "no event" : "");
+                check("clear: power snapshot is real again", !device_info_get_power().simulated && device_info_power_saver() == device_info_get_battery().low_power_mode);
                 var _b = last(global.di_tev.battery), _t = last(global.di_tev.thermal);
                 check("clear: battery listener hears the real state", _b != undefined && !_b.simulated, _b == undefined ? "no event" : "");
                 check("clear: thermal listener hears the real state", _t != undefined && !_t.simulated, _t == undefined ? "no event" : "");
                 check("clear: snapshots are real again", !device_info_get_battery().simulated && !device_info_get_thermal().simulated);
                 check("clear: memory pressure is real again", device_info_memory_pressure() == device_info_get_memory().pressure && (device_info_get_memory().pressure != DeviceMemoryPressure.Critical || real_pressure == DeviceMemoryPressure.Critical) || os_type == os_android);
             }
+        },
+        {
+            name: "performance session",
+            start: function()
+            {
+                var _sup = device_info_get_power().perf_hint_supported;
+                var _r = device_info_perf_session_create(16666);
+                note($"perf_session_create(16666) = {di_error_name(_r)}, hints supported = {_sup}");
+                if (!_sup)
+                {
+                    check("no hints: perf_session_create Unsupported", _r == DeviceInfoError.Unsupported, di_error_name(_r));
+                    check("no hints: report_work Unsupported or NoSession", device_info_perf_report_work(8000) == DeviceInfoError.Unsupported || device_info_perf_report_work(8000) == DeviceInfoError.NoSession);
+                }
+                else
+                {
+                    check("perf_session_create Ok", _r == DeviceInfoError.Ok, di_error_name(_r));
+                    check("perf_session_active after create", device_info_get_power().perf_session_active);
+                    var _ok = true;
+                    for (var _i = 0; _i < 30; _i++) if (device_info_perf_report_work(6000 + _i * 100) != DeviceInfoError.Ok) _ok = false;
+                    check("perf_report_work Ok x30", _ok);
+                    check("perf_update_target(33333) Ok", device_info_perf_update_target(33333) == DeviceInfoError.Ok);
+                    check("perf_session_create again replaces it", device_info_perf_session_create(16666) == DeviceInfoError.Ok && device_info_get_power().perf_session_active);
+                    check("perf_session_close Ok", device_info_perf_session_close() == DeviceInfoError.Ok);
+                    check("perf_session_active false after close", !device_info_get_power().perf_session_active);
+                    check("perf_report_work after close NoSession", device_info_perf_report_work(8000) == DeviceInfoError.NoSession);
+                    check("perf_update_target after close NoSession", device_info_perf_update_target(16666) == DeviceInfoError.NoSession);
+                }
+                check("perf_session_close twice NoSession", device_info_perf_session_close() == DeviceInfoError.NoSession);
+                var _gs = device_info_get_power().game_state_supported;
+                var _g1 = device_info_set_game_state(true, DeviceGameStateMode.None);
+                var _g2 = device_info_set_game_state(false, DeviceGameStateMode.GameplayInterruptible);
+                note($"set_game_state = {di_error_name(_g1)} / {di_error_name(_g2)}, supported = {_gs}");
+                check("set_game_state answers as game_state_supported says", _gs ? (_g1 == DeviceInfoError.Ok && _g2 == DeviceInfoError.Ok) : (_g1 == DeviceInfoError.Unsupported && _g2 == DeviceInfoError.Unsupported), $"{_g1} {_g2}");
+                if (expect.android)
+                {
+                    // getThermalHeadroom answers about once a second: two calls in a row give the same value
+                    var _h1 = device_info_thermal_headroom(5), _h2 = device_info_thermal_headroom(5);
+                    note($"headroom(5) = {_h1}, again = {_h2}, headroom(0) = {device_info_thermal_headroom(0)}");
+                    check("headroom(5) twice in a row is the same", _h1 == _h2, $"{_h1} {_h2}");
+                }
+            },
+            ready: undefined,
+            verify: function(_to) {}
         },
         {
             name: "replace listener",
@@ -320,9 +460,12 @@ function DiTests() constructor
                 device_info_battery_unlisten();
                 device_info_thermal_unlisten();
                 device_info_memory_unlisten();
+                device_info_power_unlisten();
                 global.di_tev.battery2 = [];
                 global.di_tev.thermal = [];
                 global.di_tev.memory = [];
+                global.di_tev.power = [];
+                device_info_simulate_power(true, DeviceGameMode.Performance);
                 device_info_simulate_battery(0.3, DeviceBatteryState.Discharging, false);
                 device_info_simulate_thermal(DeviceThermalState.Critical);
                 device_info_simulate_memory_warning(DeviceMemoryPressure.Warning);
@@ -333,6 +476,7 @@ function DiTests() constructor
                 check("unlisten: no battery events", array_length(global.di_tev.battery2) == 0, array_length(global.di_tev.battery2));
                 check("unlisten: no thermal events", array_length(global.di_tev.thermal) == 0, array_length(global.di_tev.thermal));
                 check("unlisten: no memory events", array_length(global.di_tev.memory) == 0, array_length(global.di_tev.memory));
+                check("unlisten: no power events", array_length(global.di_tev.power) == 0, array_length(global.di_tev.power));
                 check("simulation still works without listeners", device_info_thermal_state() == DeviceThermalState.Critical && device_info_memory_pressure() == DeviceMemoryPressure.Warning);
                 device_info_simulate_clear();
             }
