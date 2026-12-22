@@ -137,7 +137,7 @@ environment variables). The autotest (`scr_di_tests`) checks every function, inv
 delivery, simulated changes, replace, unlisten, clear), the performance session and shutdown / restart, writes
 `gmdi_autotest_log.txt` and a dashboard screenshot to the save folder, prints a `RESULT` line and ends the game.
 
-## Status (1.1.0, 2026-12-20)
+## Status (1.1.0, 2026-12-22)
 
 | Platform | Builds | Autotest |
 |---|---|---|
@@ -145,8 +145,10 @@ delivery, simulated changes, replace, unlisten, clear), the performance session 
 | macOS | yes (universal dylib) | **140/140 pass** on the Mac mini (M1, no battery, thermal Nominal, Low Power Mode off) |
 | Linux | yes (.so, no warnings) | **133/133 pass** on the Ubuntu 24.04 VM, and 133/133 in each of 6 made-up hardware cases (one has the low-power platform profile: power saver on, power listener Ok) |
 | HTML5 | yes | **125/125 pass** in headless Edge 159 (power saver, game mode and hints answer "not supported") |
-| iOS | yes (xcframework, iOS 15 minimum) | **137/137 pass** in the iOS 27.2 simulator (iPhone 17); 1.0.0 passed on a real iPhone 13 (2026-12-12), 1.1.0 not run on a phone |
+| iOS | yes (xcframework, iOS 15 minimum) | **137/137 pass** in the iOS 27.2 simulator (iPhone 17) |
+| iPhone 13 (real) | yes | **137/137 pass** on iOS 27.2.1 (2026-12-22): real safe area (141 / 141 / 63 px), battery, thermal, memory; game mode and hints answer "not supported" |
 | Android | yes (APK, debug key) | **136/136 pass** on the emulator (Android 15, API 35); ADPF hints supported there, 1 ms report rate |
+| Pixel 9 (real) | yes | **136/136 pass** on Android 17 (API 37, 2026-12-22), on its charger: ADPF session Ok with a real report rate of 83 ms, thermal headroom 0.56, game state accepted, game mode Standard |
 
 Android live test on the emulator (Android 15, API 35), with the demo's own listeners, changes made by adb:
 battery saver on and off (`cmd power set-mode 1/0`) reached the power and battery listeners; game mode Performance,
@@ -157,12 +159,13 @@ the memory listener. The emulator has ADPF: a performance session opened, took 3
 
 ### Never tried
 
-- 1.1.0 on any real phone or tablet (Android or iPhone), so ADPF performance hints were never measured on real hardware:
-  whether the CPU really speeds up or slows down is not known.
-- A real Android Battery Saver switched by a person, and a real device's game mode list (the emulator's list was set up
-  with `device_config put game_overlay`).
-- Thermal headroom on real hardware (the emulator always says 0.43), and calls for two different forecasts within a second
-  (Android answers only about once a second: the second forecast gets -1).
+- Whether ADPF hints really change CPU speed: the Pixel 9 accepted the session and the reports, but nobody measured
+  clocks or power.
+- A real Android Battery Saver switched by a person, and the game modes a real phone offers (the Pixel answered Standard;
+  the emulator's list was set up with `device_config put game_overlay`). No live changes were made on the real phones.
+- Calls for two different headroom forecasts within a second (Android answers only about once a second: the second
+  forecast gets -1). A real headroom value was read on the Pixel 9 (0.56).
+- Tablets, and Android phones other than the Pixel 9.
 - Low Power Mode switched on a real Mac or iPhone during a run (the snapshot was only seen "off"; the change path is the
   same one 1.0.0 used).
 - Windows Energy Saver switched on during a run; a physical Linux PC, Steam Deck or ARM board.

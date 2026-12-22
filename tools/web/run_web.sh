@@ -1,10 +1,10 @@
 #!/bin/bash
 # Builds the GMDeviceInfo demo for HTML5 (Igor, config Autotest), serves it and runs the self-test in headless Edge.
-# Laptop (Windows, Git Bash), through the laptop queue:  bash /d/lxt/lapq.sh timeout 1500 bash tools/web/run_web.sh [work folder]
+# Windows (Git Bash): bash tools/web/run_web.sh [work folder]
 # Needs GameNetworkingSockets/tools/html5_check (build_html5.ps1, serve.py) beside this repo.
 set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-WORK="${1:-/d/lxt/GMDeviceInfo/web}"
+WORK="${1:-${TEMP:-/tmp}/GMDeviceInfo/web}"
 WIN_WORK="$(cygpath -w "$WORK")"
 mkdir -p "$WORK"
 echo "== build"

@@ -482,11 +482,20 @@ function DiTests() constructor
             }
         },
         {
-            name: "shutdown and restart",
+            name: "shutdown",
             start: function()
             {
                 device_info_battery_listen(on_battery);
                 device_info_shutdown();
+            },
+            // the listen call's first event is already queued: let it arrive before the restart counts events
+            ready: function() { return frames >= 10; },
+            verify: function(_to) { }
+        },
+        {
+            name: "restart",
+            start: function()
+            {
                 global.di_tev.battery = [];
                 device_info_battery_listen(on_battery);
                 device_info_set_poll_interval(0.25);
@@ -495,7 +504,22 @@ function DiTests() constructor
             verify: function(_to)
             {
                 check("listening again after shutdown", array_length(global.di_tev.battery) >= 1, array_length(global.di_tev.battery));
-                check("no spurious battery events while polling fast", array_length(global.di_tev.battery) <= 2, array_length(global.di_tev.battery));
+                // A real phone on its charger may really change (state, level) within this second: only an event that repeats
+                // the one before it (nothing a game cares about changed) is spurious. Each event is listed in the log.
+                var _ev = global.di_tev.battery, _same = 0, _desc = "";
+                for (var _i = 0; _i < array_length(_ev); _i++)
+                {
+                    var _e = _ev[_i];
+                    _desc += string("[{0}% s{1} src{2} p{3} lpm{4}] ", round(_e.level * 100), _e.state, _e.source, _e.plugged, _e.low_power_mode);
+                    if (_i > 0)
+                    {
+                        var _p = _ev[_i - 1];
+                        if (round(_e.level * 100) == round(_p.level * 100) && _e.state == _p.state && _e.source == _p.source
+                            && _e.plugged == _p.plugged && _e.low_power_mode == _p.low_power_mode && _e.simulated == _p.simulated) _same++;
+                    }
+                }
+                note("battery events after restart: " + _desc);
+                check("no spurious battery events while polling fast", _same == 0 && array_length(_ev) <= 4, string("{0} events, {1} repeats", array_length(_ev), _same));
                 device_info_battery_unlisten();
                 device_info_set_poll_interval(2);
             }
