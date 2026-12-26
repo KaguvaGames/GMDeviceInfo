@@ -16,6 +16,19 @@ its frame target and real work time (ADPF performance hints) so the CPU runs onl
 - `device_info_simulate_*` fire the same callbacks with made-up values on every platform, so low-battery, overheating
   and low-memory code can be tested on a desktop.
 
+## When to use it
+
+**A good choice for:**
+
+- Lowering the frame rate or effects when a phone gets hot, its battery is low or the power saver is on.
+- Keeping buttons away from notches and round corners, and freeing memory when the system warns about it.
+
+**Better with something else:**
+
+- Only the device's model or system version: GameMaker's own os_get_info and os_version are enough.
+- Finding out which part of your game is slow: use GameMaker's profiler or GMProfiler, since this one describes the device.
+- Web games that must react to low memory: browsers give no such warning, and battery and heat only come from Chromium browsers.
+
 ## API
 
 The full reference with every field is in the spec:
