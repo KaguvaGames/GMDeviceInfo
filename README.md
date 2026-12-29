@@ -194,9 +194,9 @@ browsers cap it at 8 GB (headless Edge 158 reported 32 GB).
 
 ## Support
 
-GMDeviceInfo is free, also in games that you sell (see the licence). If it helps your game, you can support Kaguva Games
+GMDeviceInfo is free, also in games that you sell (see the licence). If it helps your game, you can support Kaguva
 on Ko-fi: https://ko-fi.com/kaguva. Tips pay for new extensions and test devices. They are never required.
 
 ## Licence
 
-GMDeviceInfo: free to use, also in games you sell. Your game's credits must say "Uses GMDeviceInfo by Kaguva Games". See [LICENSE](LICENSE).
+GMDeviceInfo: free to use, also in games you sell. Your game's credits must say "Uses GMDeviceInfo by Kaguva". See [LICENSE](LICENSE).
